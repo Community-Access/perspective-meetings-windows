@@ -1625,7 +1625,7 @@ class MainFrame(wx.Frame):
     def check_releases(self) -> None:
         self.open_site(
             "Open the project's releases page? This version does not check, verify or install updates.",
-            "https://github.com/Techopolis/perspective-meetings/releases",
+            "https://github.com/Community-Access/perspective-meetings-windows/releases",
         )
 
     def check_for_updates(self) -> None:
@@ -1636,7 +1636,7 @@ class MainFrame(wx.Frame):
     def report_problem(self) -> None:
         self.open_site(
             "Open the project's issue page? Do not include private meeting links or passwords.",
-            "https://github.com/Techopolis/perspective-meetings/issues",
+            "https://github.com/Community-Access/perspective-meetings-windows/issues",
         )
 
     def on_list_key(self, event: wx.KeyEvent) -> None:

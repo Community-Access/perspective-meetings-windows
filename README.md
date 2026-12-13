@@ -16,8 +16,8 @@ not the checker. Meeting > Create Local Calendar Event from Selected Meeting
 opens an unsaved local-event draft, not an external meeting invitation.
 
 File > Import Meetings and Export Meetings use the
-[Perspective Meetings version 1 transfer format](../docs/transfer.md) and support
-the [shared example](../docs/meetings-v1.json).
+[Perspective Meetings version 1 transfer format](docs/transfer.md) and support
+the [shared example](docs/meetings-v1.json).
 Import preserves local records, including meetings in Trash; export includes
 active meetings and folders. JSON transfers contain full links and are not
 encrypted. iPhone interoperability still needs testing on a compatible device.
@@ -86,7 +86,7 @@ overnight events are supported, but local events do not have time-zone conversio
 iCloud access is experimental and requires an online connection. No automatic
 synchronization or configured verified updater exists. Google sign-in has not
 been tested with a live account. This is not a release-ready build; see the
-[shared behavior](../docs/behavior.md) and [testing guidance](../docs/testing.md).
+[shared behavior](docs/behavior.md) and [testing guidance](docs/testing.md).
 
 For detailed instructions, see the [user guide](USER-GUIDE.md),
 [what's new](WHATS-NEW.md), [release notes](RELEASE-NOTES.md) and

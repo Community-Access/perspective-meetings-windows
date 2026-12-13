@@ -55,6 +55,5 @@ original work and innovation made it possible. See the
 
 ### Limitations
 
-This is not a signed release. Reminders require the app running and the device
-awake. This changelog does not report test results or constitute release
-acceptance.
+The installer and the app inside the portable ZIP are digitally signed.
+Reminders require the app running and the device awake.

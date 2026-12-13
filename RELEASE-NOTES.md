@@ -1,167 +1,118 @@
 # Perspective Meetings for Windows 2.0.0
 
-Your calendar, your contacts and your meeting links should be where you need
-them—and usable in the way that works for you. Perspective Meetings for
-Windows is designed for people who are blind or have low vision, with
-keyboard-friendly navigation and screen readers in mind. It brings meeting
-links together with a local calendar and direct iCloud calendar and contacts
-access, without requiring Outlook.
+**A little less searching. A lot more getting together.**
 
-Developed in partnership with Techopolis, this companion would not be possible
-without its work and innovation. Thank you to Michael Doise and Taylor Arndt
-for their contributions. See the
-[partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis),
-including the planned QUILL family connection.
+The book club starts in five minutes. The link is in an email somewhere, the
+calendar is in another place, and the person you wanted to invite is in your
+contacts. Sound familiar?
 
-Special thanks to Michael Babcock for his tremendous and valued feedback.
+Perspective Meetings brings those pieces closer together. It is a free
+Windows app made with blind and low-vision people in mind: a place to find
+your meeting links, keep a local calendar, and work with supported iCloud
+calendars and contacts using your keyboard and screen reader.
 
-## Built with community, for community
+## Find the meeting, not the scavenger hunt
 
-The best tools grow from the people who use them. This project brings
-community experience and Techopolis innovation together around a simple
-idea: everyday tasks should feel less complicated, and your information should
-be easier to reach. We are excited to keep listening, learning and building
-alongside the community as this partnership opens the door to what comes next.
+Save a meeting link once and put it somewhere that makes sense to you: a
+folder for work, one for friends, another for your choir. Make folders inside
+folders, move or rename them, and find a meeting or folder by name. When two
+meetings have the same name, their paths help you tell them apart.
 
-## Bring your meetings with you
+Look at the details without joining by accident. When you are ready, choose
+**Join**. If you delete a meeting by mistake, Trash gives you a way to bring
+it back.
 
-Save a link once, then organize meetings in multiple folders that make sense
-to you: work, family, community groups, or anything else. Create folders
-inside folders, move or rename them without losing their contents, and see
-how many active meetings are directly inside each one. The same meeting name
-can appear in different folders, with its path helping you tell them apart.
-Search, browse and review details without accidentally joining; join only
-when you choose to.
+New folders stay selected so you can make another. **Ctrl+Shift+N** makes a
+folder, **Alt+Left** takes you up a level, and **Ctrl+E** takes you to
+Search. Less hunting for buttons; more getting on with your day.
 
-Import and export let you move a version 1 meeting library by hand, preview
-an import before applying it, or share a selected meeting without exporting
-the whole library. These files are not encrypted and can contain passcodes.
-They are a manual transfer, not automatic sync.
+## Make room on your calendar
 
-## Your iCloud calendar and contacts on Windows
+Your local calendar lives on your computer, with no Outlook account or
+sign-in required. Browse by day, week, month or agenda, save a meeting link
+with an event, and set reminders. You can make overnight events and finite
+daily or weekly repeats, too.
 
-Connect using an Apple Account and an app-specific password to work directly
-with iCloud. Create a named iCloud calendar, browse and manage supported
-calendar events, view contacts, and edit supported fields on existing
-contacts. Search, column choices and keyboard-oriented controls are intended
-to make information easier to find and use. You can also start a calendar
-event from a saved meeting link and find people in your iCloud contacts by
-name or email. Choose whether to invite them: sending invitations is opt-in,
-requires a separate confirmation and depends on iCloud. Without opt-in, the
-selected contact details are recorded as plain text in the event description,
-not added as attendees. Event details and links may be shared with invitees.
+Choose a reminder window, a Windows notification, both, or neither. Snooze
+or dismiss a reminder, or choose **Join** when it is time. Reminders work
+while Perspective Meetings is running and your computer is awake.
 
-Choose a default iCloud calendar or choose one each time, and set a default
-IANA time zone for new events. Refresh the calendar list and events on demand.
-For a new timed event, choose a 15-, 30-, 45-, 60-, 90- or 120-minute duration,
-or enter a custom end date and time; **Custom** is selected initially. A preset
-calculates the end from the start and supports crossing midnight.
+## Bring iCloud along
 
-Some recurring events, attendee-bearing events and contact formats cannot be
-edited here. Back up important data first. See the
-[iCloud guide](USER-GUIDE.md#icloud-calendar) for the supported operations and
-limitations.
+If you use iCloud, connect your Apple Account with an app-specific password
+to browse supported calendar events and contacts on Windows. Set a default
+calendar and time zone, or choose a calendar when you need one. Refresh the
+lists when you ask; there is no need to wait for a refresh every time you
+start a new event.
 
-## Choose what matters to you
+Choose a meeting length and the end time follows. Find people by name or
+email, and decide whether to invite them. Invitations are optional and
+confirmed separately; iCloud handles delivery. Without an invitation, the
+selected contact details are added as text to the event description.
 
-Show or hide calendar and contact columns, put them in the order you prefer,
-and sort or search your results. Your choices shape the information displayed
-and presented to your screen reader. Choose a calendar date format, tray and
-startup behavior, generic Windows notifications, and whether an empty
-meeting-link field can be filled from the clipboard automatically.
+You can create a calendar, work with supported events, and edit supported
+fields on existing contacts. Some event, recurrence and contact formats
+cannot be edited here; the [user guide](USER-GUIDE.md#icloud-calendar)
+explains which ones.
 
-## A person to ask for help
+## Keep what matters
 
-Choose **Help > Get Help from Support...** or press Ctrl+Alt+F2 to prepare a
-message to support@community-access.org. Your mail program opens an editable
-draft; the app does not send the email. You can copy the message for webmail,
-and long messages can be copied in full for pasting. **Help > Report a
-Problem** offers the public GitHub issue page separately.
+**File > Back Up...** gathers your choices into one ZIP: your meeting
+library, local calendar events, iCloud events and iCloud contacts. You can
+choose an event date range. Import and export are also available when you
+want to move or share meeting entries.
 
-## Backups and confirmation prompts
+Your backup is **not encrypted** and can contain private links, passcodes,
+events and contacts. Keep it somewhere private. Restoring a combined backup
+replaces the selected *local* library or calendar; it does not restore data
+to iCloud. A date-limited local calendar backup omits other events, and
+restoring it replaces the whole local calendar. Read the
+[backup guidance](USER-GUIDE.md#back-up-your-data) before restoring.
 
-**File > Back Up...** creates an unencrypted ZIP. Select any combination of the
-meeting library (including folders and Trash), local calendar events and
-reminders, iCloud calendar events, and iCloud contacts. Event dates use an
-inclusive range: local events use local dates, and iCloud events use the saved
-default iCloud time zone. Complete local recurring series and some complex
-iCloud resources can include data outside the selected range.
+## Make it feel like yours
 
-**File > Restore Combined Backup...** validates the ZIP and lets you choose
-whether to replace the entire meeting library and/or local calendar. Restore
-is local-only: iCloud events and contacts in the ZIP are export-only. A
-date-limited local calendar backup does not contain events outside its range;
-replacing the calendar removes its other current events. Deletion and
-replacement require explicit confirmation. If restoring both local components
-and one restore fails, the other may already have been applied. The SQLite
-library restore, calendar-only backup and restore, and contact export remain
-available. ZIP,
-database backup and export files are not encrypted and may contain private
-links, event details or contacts; keep them secure.
+Choose and arrange the calendar and contact columns you want. Pick a date
+format, reminder settings and whether the app starts with Windows or uses
+the system tray. Let the app offer a copied meeting link when the field is
+empty. You can remember eligible confirmation choices and bring those
+prompts back later; important choices such as sending invitations or replacing
+data still ask.
 
-Eligible non-destructive confirmation prompts can be remembered individually.
-Use **Preferences > Restore confirmation prompts** to show them again.
+Prefer to search for a command? Press **Ctrl+Shift+P**. Need a hand with the
+control you are using? Press **F1** in an app window. The
+[keyboard reference](USER-GUIDE.md#keyboard-reference) has more ways to get
+around.
 
-## Stay in control of reminders
+## When you need a person
 
-Choose a modeless reminder window with Join, Snooze and Dismiss, a generic
-Windows notification, both, or neither. Reminder delivery and notice settings
-are configurable. You can use explicitly selected local reminders; supported
-iCloud calendar events can be included when background access is enabled and
-an app-specific password is saved. Reminders run only while the app is running
-and the device is awake. They do not create iCloud Calendar alarms or Apple
-Reminders tasks and do not sync snooze or dismissal to other devices.
+Choose **Help > Get Help from Support...**, or press **Ctrl+Alt+F2**, to
+prepare an email to support@community-access.org. Your email program opens
+the message for you to review and send. Use webmail? You can copy the
+message instead. The app does not send it for you.
 
-## What is available
+There is a separate **Report a Problem** command if you prefer to open a
+public GitHub issue.
 
-- Create, edit, find, organize and explicitly join local meeting links. Browse,
-  rename and move nested folders; their contents remain with them.
-- Identify common providers offline and offer to paste a supported clipboard
-  link when returning to an in-progress new meeting. Optional automatic
-  pasting applies only to an empty field; replacing text requires confirmation.
-- Browse direct active-meeting counts, use Alt+Left to go up a folder,
-  Ctrl+E to focus Search and Escape to clear it.
-- Use a native menu bar, searchable command palette, status and offline
-  control-specific F1 help in app windows; Help also includes What's New.
-- Schedule local linked events, including overnight and finite daily/weekly
-  repeats, with day, week, month and agenda views and optional reminders.
-- Configure the default iCloud calendar and time zone; refresh available
-  calendars and events on demand. New iCloud events support preset or custom
-  durations.
-- Jump by day, week, month or year, focus the date field with Ctrl+G, and
-  inspect selected event details without changing the event.
-- Import and export Perspective Meetings version 1 JSON files. Existing meeting
-  IDs, including those in Trash, are retained on import.
-- Create an iCloud calendar and access supported calendar events and existing
-  contacts directly; account setup and live-operation caveats apply.
-- Create a ZIP backup with selected meeting-library, local calendar, iCloud
-  event and iCloud contact data; restore selected local components only.
-- Export a selected meeting as JSON or a calendar event as an iCalendar file.
-- Enable optional tray behavior, sign-in startup and generic reminder
-  notifications, and request a test notification.
-- Use the official Perspective Meetings icon.
-- Start from source with `run.bat` after installing Python and wxPython.
+## Get Perspective Meetings
 
-See the [user guide](USER-GUIDE.md) for setup and detailed steps and
-[what's new](WHATS-NEW.md) for a feature-oriented summary.
+Choose the [Windows installer](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.0.0/Perspective-Meetings-2.0.0-setup.exe)
+or the [portable ZIP](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.0.0/Perspective-Meetings-2.0.0-portable.zip).
+The installer and the app inside the portable ZIP are digitally signed.
+The portable edition keeps its data beside the app in a writable folder.
 
-## Important limitations
+Read the [user guide](USER-GUIDE.md) for a friendly starting point and the
+details, or explore [what's new](WHATS-NEW.md). This release does not install
+updates automatically; visit the
+[releases page](https://github.com/Community-Access/perspective-meetings-windows/releases)
+when you want to check for a new version.
 
-- No signed release, configured trusted update feed or in-app update installation.
-- Reminders require the app running and the device awake; Windows notification
-  display depends on system settings.
-- Configurable sounds, quiet mode, quiet hours and verified app-level Windows
-  Do Not Disturb handling are planned; they are not available in this build.
-- Google and Outlook calendar controls are hidden, and the calendar does not
-  automatically refresh them. Previously saved account data and journals are retained. The
-  existing integration code remains for future development.
-- Local calendar time-zone conversion, monthly and indefinite recurrence are
-  unsupported.
-- JSON and backup files are unencrypted and may contain meeting passcodes.
-- iCloud editing supports specific event and contact formats; see the iCloud
-  guide above. Invitation delivery is controlled by iCloud.
-- System-owned file dialogs and message boxes do not guarantee app-specific
-  F1 help.
+## Made together
 
-These notes do not announce a shipping release or claim accessibility
-conformance. Supported OS versions and architectures are not yet established.
+Perspective Meetings for Windows is a partnership with
+[Techopolis](https://techopolis.app/), building on the original Apple app by
+Michael Doise. Thank you to Michael Doise, Taylor Arndt and the Techopolis
+team for their work and innovation, and to Michael Babcock for his tremendous
+and valued feedback. Thank you to everyone in the community whose ideas and
+experience help make software more welcoming.
+
+From all of us: may your next meeting link be exactly where you left it.

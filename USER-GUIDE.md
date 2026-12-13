@@ -56,6 +56,18 @@ before opening.
 
 ## Run the application
 
+Choose the [Windows installer](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.0.0/Perspective-Meetings-2.0.0-setup.exe)
+or the [portable ZIP](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.0.0/Perspective-Meetings-2.0.0-portable.zip).
+The installer and the app inside the portable ZIP are digitally signed.
+
+To install, open the installer and follow its instructions, then open
+Perspective Meetings from the Start menu. To use the portable edition, extract
+the ZIP to a writable folder and open **Perspective Meetings.exe** inside it.
+The portable edition keeps its data in that folder, so keep the folder and
+its data together when moving or backing it up.
+
+### Run from source
+
 To run from source, you need a Windows computer, a checkout
 of this repository, Python 3.10 or later and internet access to install the
 project's dependencies. A supported wxPython version is installed as a project
@@ -87,9 +99,9 @@ launcher. It checks for wxPython and reports how to install missing
 dependencies; it does not install them automatically. If both launchers
 exist, the batch file may choose `python`; install dependencies for that
 interpreter or start the module with the interpreter you configured. This is a
-developer/source launch. Unsigned development build instructions are in the
-[packaging guide](packaging/README.md); the installer is not yet validated. The project
-requires Python 3.10 or later and wxPython 4.2 or later; the exact Windows,
+developer/source launch. Development and signed release build instructions are
+in the [packaging guide](packaging/README.md). The project requires Python 3.10
+or later and wxPython 4.2 or later; the exact Windows,
 Python and architecture support matrix has not been established.
 
 The meeting database is stored under `%LOCALAPPDATA%\Perspective Meetings`.

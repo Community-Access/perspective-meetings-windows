@@ -200,9 +200,7 @@ window; sound selection and an explicit preview; manual and scheduled quiet
 mode; and respect for Windows Do Not Disturb. Due reminders would remain
 available in the app without a burst of delayed sounds after quiet time ends.
 The app must still be running and the device awake unless a separately
-implemented and validated background mechanism becomes available. See the
-[settings and notification requirements](../../WINDOWS-RELEASE-PRD.md#91-planned-settings-and-notification-experience)
-for the detailed proposed behavior and verification requirements.
+implemented and validated background mechanism becomes available.
 
 ## Use the local calendar
 

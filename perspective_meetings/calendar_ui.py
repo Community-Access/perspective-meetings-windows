@@ -10,6 +10,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import wx
+import wx.lib.scrolledpanel
 
 from . import features
 from .calendar_sources import (
@@ -76,6 +77,40 @@ def _google_time_changes(snapshot, start_text, end_text):
     if moments[1] <= moments[0]:
         raise ValueError("End must be after start. All-day end dates are exclusive.")
     return changes
+
+
+def _event_context_capabilities(event, *, data_dir, busy, editing_id, form_dirty):
+    """Use known list metadata; remote permissions and freshness are rechecked on action."""
+    item = event.get("_agenda_item")
+    if item is None:
+        link = event.get("meeting_link")
+        return (not busy, bool(validate_url(link)) and not (
+            event.get("id") == editing_id and form_dirty
+        ))
+
+    raw = item.raw
+    writable = not busy and data_dir is not None and not raw.get("read_only")
+    if item.source == "Google":
+        writable = writable and not (
+            raw.get("recurrence") or raw.get("recurringEventId") or raw.get("originalStartTime")
+            or raw.get("status") == "cancelled" or raw.get("eventType", "default") != "default"
+        )
+        link = raw.get("hangoutLink")
+    elif item.source == "Outlook":
+        from .outlook import meeting_join_url
+
+        writable = writable and not (
+            raw.get("isCancelled") is True or raw.get("isAllDay") is True
+            or raw.get("isOrganizer") is False
+            or ("type" in raw and raw["type"] != "singleInstance")
+            or raw.get("recurrence")
+        )
+        link = meeting_join_url(raw)
+    elif item.source == "iCloud":
+        link = raw.get("hangoutLink")
+    else:
+        writable, link = False, None
+    return bool(writable), bool(validate_url(link))
 
 
 class RemoteEditDialog(wx.Dialog):
@@ -320,19 +355,14 @@ class CalendarColumnsDialog(wx.Dialog):
         self.EndModal(wx.ID_OK)
 
 
-class CalendarDialog(wx.Dialog):
-    def __init__(self, parent, store, meeting=None, data_dir=None, meeting_database=None,
-                 initial_source="Local"):
-        if initial_source not in ("Local", "iCloud", "Combined"):
-            raise ValueError("Choose Local, iCloud, or Combined.")
-        super().__init__(
-            parent,
-            title="Calendar",
-            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
-        )
+class _CalendarContent:
+    def _init_calendar(self, parent, store, meeting, data_dir, meeting_database,
+                       initial_source, *, dialog, quick=False, initial_date=None):
+        self._is_dialog = dialog
+        self._quick_create = quick
         self.store = store
         self.date_format = for_window(parent)
-        self.view_date = date.today()
+        self.view_date = initial_date or date.today()
         self.events = []
         self.editing_id = None
         self.editing_series = False
@@ -347,6 +377,8 @@ class CalendarDialog(wx.Dialog):
         self._remote_items = {"Google": [], "Outlook": [], "iCloud": []}
         self._source_states = {"Google": "not connected", "Outlook": "not connected",
                                "iCloud": "not loaded"}
+        self._icloud_calendars = []
+        self._icloud_calendar_filter = None
         self._pending_selection = None
         self._executors = {name: ThreadPoolExecutor(max_workers=1, thread_name_prefix=name.lower())
                            for name in self._remote_items}
@@ -417,6 +449,16 @@ class CalendarDialog(wx.Dialog):
         self.google_settings_button.Enable(self.data_dir is not None)
         self.google_review_button.Enable(self.data_dir is not None)
         root.Add(source_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        calendar_row = wx.BoxSizer(wx.HORIZONTAL)
+        calendar_row.Add(wx.StaticText(self, label="iCloud c&alendar:"), 0,
+                         wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.icloud_calendar_choice = wx.Choice(self, choices=["All iCloud calendars"])
+        self.icloud_calendar_choice.SetSelection(0)
+        self.icloud_calendar_choice.Enable(False)
+        calendar_row.Add(self.icloud_calendar_choice, 1)
+        self.new_icloud_button = wx.Button(self, label="New iCloud event...")
+        calendar_row.Add(self.new_icloud_button, 0, wx.LEFT, 8)
+        root.Add(calendar_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         sync_row = wx.BoxSizer(wx.HORIZONTAL)
         self.google_sync_button = wx.Button(self, label="Google &sync and copy...")
         self.google_sync_button.Enable(self.data_dir is not None and self.meeting_database is not None)
@@ -532,18 +574,31 @@ class CalendarDialog(wx.Dialog):
 
         actions = wx.BoxSizer(wx.HORIZONTAL)
         self.save_button = wx.Button(self, wx.ID_SAVE, label="&Save event")
-        self.cancel_button = wx.Button(self, wx.ID_CANCEL, label="&Close")
         actions.AddStretchSpacer()
         actions.Add(self.save_button, 0, wx.RIGHT, 8)
-        actions.Add(self.cancel_button)
+        if dialog:
+            self.cancel_button = wx.Button(self, wx.ID_CANCEL, label="&Close")
+            actions.Add(self.cancel_button)
         root.Add(actions, 0, wx.EXPAND | wx.ALL, 10)
 
         if not features.SHOW_REMOTE_CALENDARS:
             self.google_settings_button.Hide()
             self.google_review_button.Hide()
             root.Show(sync_row, False, recursive=True)
-        self.SetSizerAndFit(root)
-        self.SetMinSize(self.FromDIP((640, 570)))
+        if quick:
+            for index in range(root.GetItemCount()):
+                item = root.GetItem(index)
+                if item.GetSizer() == form:
+                    break
+                if item.IsSizer():
+                    root.Show(item.GetSizer(), False, recursive=True)
+                else:
+                    root.Show(index, False)
+        if dialog:
+            self.SetSizerAndFit(root)
+            self.SetMinSize(self.FromDIP((640, 570)))
+        else:
+            self.SetSizer(root)
         self.Bind(wx.EVT_BUTTON, self.on_previous, self.previous_button)
         self.Bind(wx.EVT_BUTTON, self.on_next, self.next_button)
         self.Bind(wx.EVT_BUTTON, self.on_today, self.today_button)
@@ -552,6 +607,8 @@ class CalendarDialog(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, self.on_recurring_events, self.recurring_button)
         self.Bind(wx.EVT_BUTTON, self.on_search_events, self.search_button)
         self.Bind(wx.EVT_CHOICE, self.on_source_choice, self.source_choice)
+        self.Bind(wx.EVT_CHOICE, self.on_icloud_calendar_choice, self.icloud_calendar_choice)
+        self.Bind(wx.EVT_BUTTON, self.on_new_icloud, self.new_icloud_button)
         self.Bind(wx.EVT_BUTTON, self.on_refresh, self.refresh_button)
         self.Bind(wx.EVT_BUTTON, self.on_google_settings, self.google_settings_button)
         self.Bind(wx.EVT_BUTTON, self.on_google_review, self.google_review_button)
@@ -578,9 +635,10 @@ class CalendarDialog(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, self.on_backup, self.backup_button)
         self.Bind(wx.EVT_BUTTON, self.on_restore, self.restore_button)
         self.Bind(wx.EVT_BUTTON, self.on_save, self.save_button)
-        self.Bind(wx.EVT_BUTTON, self.on_close_button, self.cancel_button)
-        self.Bind(wx.EVT_CLOSE, self.on_close)
-        self.agenda_date.SetFocus()
+        if dialog:
+            self.Bind(wx.EVT_BUTTON, self.on_close_button, self.cancel_button)
+            self.Bind(wx.EVT_CLOSE, self.on_close)
+            self.agenda_date.SetFocus()
         go_id = wx.NewIdRef()
         previous_id = wx.NewIdRef()
         next_id = wx.NewIdRef()
@@ -593,14 +651,21 @@ class CalendarDialog(wx.Dialog):
         self.Bind(wx.EVT_MENU, self.on_previous_event, id=previous_event_id)
         self.Bind(wx.EVT_MENU, self.on_next_event, id=next_event_id)
         self.Bind(wx.EVT_MENU, self.on_search_events, id=search_id)
-        self.SetAcceleratorTable(wx.AcceleratorTable([
-            (wx.ACCEL_CTRL, ord("G"), go_id),
-            (wx.ACCEL_ALT, wx.WXK_LEFT, previous_id),
-            (wx.ACCEL_ALT, wx.WXK_RIGHT, next_id),
-            (wx.ACCEL_ALT | wx.ACCEL_SHIFT, wx.WXK_LEFT, previous_event_id),
-            (wx.ACCEL_ALT | wx.ACCEL_SHIFT, wx.WXK_RIGHT, next_event_id),
-            (wx.ACCEL_CTRL, ord("F"), search_id),
-        ]))
+        if quick:
+            self.quick_save_id = wx.NewIdRef()
+            self.Bind(wx.EVT_MENU, self.on_save, id=self.quick_save_id)
+            self.save_button.SetLabel("&Save event (Ctrl+Enter)")
+            accelerators = [(wx.ACCEL_CTRL, wx.WXK_RETURN, self.quick_save_id)]
+        else:
+            accelerators = [
+                (wx.ACCEL_CTRL, ord("G"), go_id),
+                (wx.ACCEL_ALT, wx.WXK_LEFT, previous_id),
+                (wx.ACCEL_ALT, wx.WXK_RIGHT, next_id),
+                (wx.ACCEL_ALT | wx.ACCEL_SHIFT, wx.WXK_LEFT, previous_event_id),
+                (wx.ACCEL_ALT | wx.ACCEL_SHIFT, wx.WXK_RIGHT, next_event_id),
+                (wx.ACCEL_CTRL, ord("F"), search_id),
+            ]
+        self.SetAcceleratorTable(wx.AcceleratorTable(accelerators))
         self.form_baseline = self._form_values()
         self._sync_sort_controls()
         self.refresh_agenda()
@@ -662,6 +727,9 @@ class CalendarDialog(wx.Dialog):
                                     "Press Ctrl+F to open search.",
                 self.source_choice: "Choose Local, iCloud, or Combined. "
                                     "Changing the filter does not change or delete events.",
+                self.icloud_calendar_choice: "Choose all iCloud calendars or one calendar. "
+                                             "The agenda updates without downloading again.",
+                self.new_icloud_button: "Create an iCloud event using the selected or default calendar.",
                 self.refresh_button: "Refresh connected calendars without opening a sign-in window.",
                 self.source_status: "Read calendar connection and loading status.",
                 self.status: "Read calendar actions, errors and navigation status.",
@@ -681,8 +749,9 @@ class CalendarDialog(wx.Dialog):
                 self.save_button: "Validate and save the event in the local calendar database.",
             },
             "The calendar can show local and configured iCloud events. "
-            + "Choose Close or "
-            "press Escape to return. F1 does not save, discard, navigate, or reveal event "
+            + ("Choose Close or press Escape to return. " if dialog else
+               "Use your application's navigation to leave this view. ")
+            + "F1 does not save, discard, navigate, or reveal event "
             "contents.",
             title="Calendar Help",
         )
@@ -797,7 +866,15 @@ class CalendarDialog(wx.Dialog):
         if self._closed or generation != self._generation or future.cancelled():
             return
         try:
-            self._remote_items[source], self._source_states[source] = future.result()
+            result = future.result()
+            if source == "iCloud":
+                items, state, calendars = result
+                removed = self._set_icloud_calendars(calendars)
+                if removed:
+                    state += "; previously selected calendar is unavailable; showing all"
+                self._remote_items[source], self._source_states[source] = items, state
+            else:
+                self._remote_items[source], self._source_states[source] = result
         except Exception as exc:
             # Provider failures may contain private event data; never show or log them.
             self._remote_items[source] = []
@@ -862,7 +939,7 @@ class CalendarDialog(wx.Dialog):
         items = [local_item(event) for event in self._local_events]
         for source, values in self._remote_items.items():
             if source == "iCloud":
-                values = [item for item in values if self._in_view(item)]
+                values = [item for item in self._filtered_icloud_items() if self._in_view(item)]
             items.extend(values)
         selected = sort_agenda(
             filter_items(items, self.source_choice.GetStringSelection()),
@@ -900,6 +977,37 @@ class CalendarDialog(wx.Dialog):
         finally:
             self.agenda.Thaw()
         self.on_agenda_selection(None)
+
+    def _set_icloud_calendars(self, calendars):
+        self._icloud_calendars = sorted(calendars, key=lambda item: (item[1].casefold(), item[0]))
+        counts = {}
+        for _, name in self._icloud_calendars:
+            counts[name] = counts.get(name, 0) + 1
+        seen = {}
+        labels = ["All iCloud calendars"]
+        for _, name in self._icloud_calendars:
+            seen[name] = seen.get(name, 0) + 1
+            labels.append(f"{name} ({seen[name]})" if counts[name] > 1 else name)
+        self.icloud_calendar_choice.Set(labels)
+        selected = next((index + 1 for index, (url, _) in enumerate(self._icloud_calendars)
+                         if url == self._icloud_calendar_filter), 0)
+        removed = self._icloud_calendar_filter is not None and selected == 0
+        if removed:
+            self._icloud_calendar_filter = None
+        self.icloud_calendar_choice.SetSelection(selected)
+        return removed
+
+    def on_icloud_calendar_choice(self, _event):
+        index = self.icloud_calendar_choice.GetSelection()
+        self._icloud_calendar_filter = self._icloud_calendars[index - 1][0] if index > 0 else None
+        self._pending_selection = None
+        self._render_agenda()
+        self.status.SetLabel(f"Showing {self.icloud_calendar_choice.GetStringSelection()}.")
+
+    def _filtered_icloud_items(self):
+        return [item for item in self._remote_items["iCloud"]
+                if self._icloud_calendar_filter is None
+                or item.raw["calendar_url"] == self._icloud_calendar_filter]
 
     def _column_text(self, item, column):
         if column == "source":
@@ -977,6 +1085,11 @@ class CalendarDialog(wx.Dialog):
 
     def _show_source_status(self):
         names = ("Google", "Outlook", "iCloud") if features.SHOW_REMOTE_CALENDARS else ("iCloud",)
+        self.icloud_calendar_choice.Enable(
+            self.source_choice.GetStringSelection() in ("iCloud", "Combined", "All")
+            and self._source_states["iCloud"].startswith("connected")
+            and bool(self._icloud_calendars)
+        )
         self.source_status.SetLabel(
             "Local: available; " + "; ".join(
                 f"{source}: {self._source_states[source]}" for source in names
@@ -1111,6 +1224,26 @@ class CalendarDialog(wx.Dialog):
             self._generation += 1
             for executor in self._executors.values():
                 executor.shutdown(wait=False, cancel_futures=True)
+
+    def can_leave(self):
+        """Check whether the host may hide or close this view."""
+        if self._closed:
+            return True
+        if self._remote_busy:
+            self.status.SetLabel("Wait for the remote calendar operation to finish before closing.")
+            return False
+        if not self._confirm_discard():
+            return False
+        if not self._is_dialog and self._form_values() != self.form_baseline:
+            self._clear_form()
+        return True
+
+    def shutdown(self):
+        """Release owned resources after can_leave(); running reads finish asynchronously.
+
+        This panel cannot be reused after shutdown. The caller retains ownership of the store.
+        """
+        self._close_session()
 
     def on_destroy(self, event):
         if event.GetEventObject() is self:
@@ -1304,7 +1437,7 @@ class CalendarDialog(wx.Dialog):
                 items.extend(local_item(event) for event in
                              self.store.list_events_range(date.min.isoformat()))
             if source in ("iCloud", "Combined"):
-                items.extend(self._remote_items["iCloud"])
+                items.extend(self._filtered_icloud_items())
             index = self.agenda.GetSelection()
             selected = None
             if 0 <= index < len(self.events):
@@ -1362,24 +1495,106 @@ class CalendarDialog(wx.Dialog):
             dialog.ShowModal()
 
     def on_agenda_context(self, event):
+        position = wx.DefaultPosition
         if event is not None:
             position = event.GetPosition()
             if position != wx.DefaultPosition:
-                index, _flags = self.agenda.HitTest(self.agenda.ScreenToClient(position))
+                position = self.agenda.ScreenToClient(position)
+                index, _flags = self.agenda.HitTest(position)
                 self.agenda.SetSelection(index)
+        index = self.agenda.GetSelection()
+        selected = 0 <= index < len(self.events)
+        can_change = can_join = False
+        if selected:
+            selected_event = self.events[index]
+            form_dirty = (selected_event.get("id") == self.editing_id and
+                          self._form_values() != self.form_baseline)
+            can_change, can_join = _event_context_capabilities(
+                selected_event, data_dir=self.data_dir, busy=self._remote_busy,
+                editing_id=self.editing_id, form_dirty=form_dirty,
+            )
+        if position == wx.DefaultPosition:
+            if selected:
+                rect = self.agenda.GetItemRect(index)
+                position = wx.Point(rect.x, rect.y + rect.height)
+            else:
+                position = wx.Point(0, 0)
         menu = wx.Menu()
         try:
-            for label, handler in (("Event details", self.on_details),
-                                   ("Edit selected", self.on_edit),
-                                   ("Delete selected", self.on_delete),
-                                   ("Previous event", self.on_previous_event),
-                                   ("Next event", self.on_next_event),
-                                   ("Choose columns...", self.on_columns)):
-                item = menu.Append(wx.ID_ANY, label)
-                menu.Bind(wx.EVT_MENU, handler, item)
-            self.PopupMenu(menu)
+            groups = (
+                (("New event", self.on_new, self.new_button, False),
+                 ("Event details...", self.on_details, self.details_button, True),
+                 ("Edit selected", self.on_edit, self.edit_button, True),
+                 ("Delete selected", self.on_delete, self.delete_button, True),
+                 ("Join selected event", self.on_join, self.join_button, True),
+                 ("Save event", self.on_save, self.save_button, False)),
+                (("Previous", self.on_previous, self.previous_button, False),
+                 ("Next", self.on_next, self.next_button, False),
+                 ("Today", self.on_today, self.today_button, False),
+                 ("Show date", self.on_go_to_date, self.go_to_date_button, False),
+                 ("Previous event", self.on_previous_event, None, False),
+                 ("Next event", self.on_next_event, None, False),
+                 ("Find events...", self.on_search_events, self.search_button, False),
+                 ("Recurring events...", self.on_recurring_events, self.recurring_button, False)),
+                (("Refresh calendars", self.on_refresh, self.refresh_button, False),
+                 ("Choose columns...", self.on_columns, self.columns_button, False),
+                 ("Back up local calendar", self.on_backup, self.backup_button, False),
+                 ("Restore local calendar", self.on_restore, self.restore_button, False),
+                 ("Google connection...", self.on_google_settings, self.google_settings_button, False),
+                 ("Review Google write...", self.on_google_review, self.google_review_button, False),
+                 ("Google sync and copy...", self.on_google_title_sync, self.google_sync_button, False),
+                 ("Outlook event sync...", self.on_outlook_sync, self.outlook_sync_button, False)),
+            )
+            for group_index, group in enumerate(groups):
+                if group_index:
+                    menu.AppendSeparator()
+                for label, handler, button, needs_selection in group:
+                    if button is not None and not button.IsShown():
+                        continue
+                    item = menu.Append(wx.ID_ANY, label)
+                    enabled = (not needs_selection or selected) and (
+                        button is None or button.IsEnabled()
+                    )
+                    if button in (self.edit_button, self.delete_button):
+                        enabled = enabled and can_change
+                    elif button is self.join_button:
+                        enabled = enabled and can_join
+                    if button in (self.google_settings_button, self.google_review_button,
+                                  self.google_sync_button, self.outlook_sync_button):
+                        enabled = enabled and not self._remote_busy
+                    item.Enable(enabled)
+                    menu.Bind(wx.EVT_MENU, handler, item)
+            menu.AppendSeparator()
+            for label, choice, handler in (
+                ("Calendar view", self.view_choice, self.on_view_choice),
+                ("Jump by", self.jump_choice, None),
+                ("Calendar source", self.source_choice, self.on_source_choice),
+                ("Sort by", self.sort_choice, self.on_sort_choice),
+                ("Sort order", self.sort_direction, self.on_sort_choice),
+            ):
+                if not choice.IsShown():
+                    continue
+                submenu = wx.Menu()
+                for choice_index in range(choice.GetCount()):
+                    item = submenu.AppendRadioItem(wx.ID_ANY, choice.GetString(choice_index))
+                    item.Check(choice_index == choice.GetSelection())
+                    item.Enable(choice.IsEnabled())
+                    submenu.Bind(
+                        wx.EVT_MENU,
+                        lambda _event, choice=choice, index=choice_index, handler=handler:
+                        self._select_context_choice(choice, index, handler),
+                        item,
+                    )
+                menu.AppendSubMenu(submenu, label)
+            self.agenda.PopupMenu(menu, position)
         finally:
             menu.Destroy()
+
+    def _select_context_choice(self, choice, index, handler):
+        if index != choice.GetSelection():
+            choice.SetSelection(index)
+            if handler is not None:
+                handler(None)
 
     def on_edit(self, _event):
         index = self.agenda.GetSelection()
@@ -1432,8 +1647,21 @@ class CalendarDialog(wx.Dialog):
         if not self._confirm_discard():
             return
         self._clear_form()
+        if not self._is_dialog:
+            with CalendarDialog(self, self.store, quick=True, initial_date=self.view_date) as dialog:
+                if dialog.ShowModal() == wx.ID_OK:
+                    self.refresh_agenda()
+                    self.status.SetLabel("Event saved.")
+            return
         self.status.SetLabel("Enter event details and choose Save event.")
         self.title_input.SetFocus()
+
+    def on_new_icloud(self, _event):
+        from .icloud_ui import open_icloud
+
+        open_icloud(self, calendar_url=self._icloud_calendar_filter)
+        if self.source_choice.GetStringSelection() in ("iCloud", "Combined", "All"):
+            self.refresh_agenda()
 
     def on_join(self, _event):
         index = self.agenda.GetSelection()
@@ -1589,16 +1817,22 @@ class CalendarDialog(wx.Dialog):
             self._show_error("Could not save event", exc)
             return
         self.form_baseline = values
+        if self._quick_create:
+            self.shutdown()
+            self.EndModal(wx.ID_OK)
+            return
         if self._navigate(event_date):
             self._clear_form()
             self.status.SetLabel("Event saved.")
 
     def on_backup(self, _event):
-        if wx.MessageBox(
+        from .confirmations import confirm
+
+        if not confirm(self, "backup-local-calendar",
             "This calendar backup includes complete private meeting links and passcodes "
             "and is not encrypted. Keep it private. Continue?",
-            "Back up local calendar", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self,
-        ) != wx.YES:
+            "Back up local calendar",
+        ):
             return
         with wx.FileDialog(
             self, "Back up local calendar (separate from meeting library)",
@@ -1649,20 +1883,13 @@ class CalendarDialog(wx.Dialog):
             self.status.SetLabel("Calendar and reminders restored; meeting library unchanged.")
 
     def on_close_button(self, _event):
-        if self._remote_busy:
-            self.status.SetLabel("Wait for the remote calendar operation to finish before closing.")
-            return
-        if self._confirm_discard():
-            self._close_session()
+        if self.can_leave():
+            self.shutdown()
             self.EndModal(wx.ID_CANCEL)
 
     def on_close(self, event):
-        if self._remote_busy:
-            self.status.SetLabel("Wait for the remote calendar operation to finish before closing.")
-            event.Veto()
-            return
-        if self._confirm_discard():
-            self._close_session()
+        if self.can_leave():
+            self.shutdown()
             event.Skip()
         else:
             event.Veto()
@@ -1899,7 +2126,39 @@ class CalendarDialog(wx.Dialog):
         self.status.SetLabel("Remote event changed. Calendars are refreshing.")
 
 
-def open_calendar(parent, database_path, meeting=None, initial_source="Local"):
+def _validate_initial_source(initial_source):
+    if initial_source not in ("Local", "iCloud", "Combined"):
+        raise ValueError("Choose Local, iCloud, or Combined.")
+
+
+class CalendarPanel(_CalendarContent, wx.lib.scrolledpanel.ScrolledPanel):
+    """Embeddable calendar; the host owns navigation, store and panel lifetime."""
+
+    def __init__(self, parent, store, data_dir=None, meeting_database=None,
+                 initial_source="Local"):
+        _validate_initial_source(initial_source)
+        super().__init__(parent)
+        self._init_calendar(parent, store, None, data_dir, meeting_database, initial_source,
+                            dialog=False)
+        self.SetupScrolling(scroll_x=False)
+
+
+class CalendarDialog(_CalendarContent, wx.Dialog):
+    def __init__(self, parent, store, meeting=None, data_dir=None, meeting_database=None,
+                 initial_source="Local", quick=False, initial_date=None):
+        _validate_initial_source(initial_source)
+        super().__init__(
+            parent,
+            title="New Local Event" if quick else "Calendar",
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self._init_calendar(parent, store, meeting, data_dir, meeting_database, initial_source,
+                            dialog=True, quick=quick, initial_date=initial_date)
+        if quick and meeting is None:
+            self.title_input.SetFocus()
+
+
+def open_calendar(parent, database_path, meeting=None, initial_source="Local", *, quick=False):
     """Open locally; meeting uses name/url (or title/meeting_link) for an unsaved draft."""
     try:
         if initial_source not in ("Local", "iCloud", "Combined"):
@@ -1914,7 +2173,8 @@ def open_calendar(parent, database_path, meeting=None, initial_source="Local"):
         return wx.ID_CANCEL
     try:
         with CalendarDialog(parent, store, meeting=meeting, data_dir=Path(database_path).parent,
-                            meeting_database=database_path, initial_source=initial_source) as dialog:
+                            meeting_database=database_path, initial_source=initial_source,
+                            quick=quick) as dialog:
             return dialog.ShowModal()
     finally:
         store.close()

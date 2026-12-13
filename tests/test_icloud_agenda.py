@@ -40,12 +40,76 @@ def test_browse_reports_unsupported_recurrence_and_closes(monkeypatch):
     monkeypatch.setattr(icloud_agenda.cloud, "list_events", lambda _: [
         event("normal"), event("repeating", "RRULE:FREQ=MONTHLY\r\n"),
     ])
-    items, status = icloud_agenda.browse(None)
+    items, status, calendars = icloud_agenda.browse(None)
     assert len(items) == 1
+    assert calendars == [("https://caldav.icloud.com/cal/", "Work")]
     assert items[0].raw["calendar_name"] == "Work"
     assert items[0].start == datetime(2026, 12, 12, 10, tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
     assert "1 unsupported recurring events omitted" in status
     assert client.closed
+
+
+def test_browse_includes_empty_calendars(monkeypatch):
+    client = SimpleNamespace(close=lambda: None)
+    calendars = [SimpleNamespace(url=f"https://caldav.icloud.com/{key}/", name="Work")
+                 for key in ("first", "empty")]
+    monkeypatch.setattr(icloud_agenda, "_connect", lambda _: (client, None, calendars))
+    monkeypatch.setattr(icloud_agenda.cloud, "list_events", lambda _: [])
+    items, status, choices = icloud_agenda.browse(None)
+    assert not items
+    assert status == "connected"
+    assert choices == [(str(calendar.url), "Work") for calendar in calendars]
+
+
+def test_calendar_selector_filters_cached_icloud_events_and_keeps_local(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import calendar_ui
+    from perspective_meetings.calendar_sources import AgendaItem
+    from perspective_meetings.calendar_store import CalendarStore
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    today = date.today()
+    store.add_event("Local", today.isoformat(), "08:00", "09:00")
+    dialog = calendar_ui.CalendarDialog(None, store)
+    try:
+        urls = ["https://caldav.icloud.com/first/", "https://caldav.icloud.com/empty/",
+                "https://caldav.icloud.com/second/"]
+        moment = datetime.combine(today, datetime.min.time()).replace(hour=10)
+        dialog._remote_items["iCloud"] = [
+            AgendaItem("iCloud", "first", "First", moment, moment + timedelta(hours=1),
+                       {"calendar_url": urls[0], "calendar_name": "Work"}),
+            AgendaItem("iCloud", "second", "Second", moment, moment + timedelta(hours=1),
+                       {"calendar_url": urls[2], "calendar_name": "Work"}),
+        ]
+        dialog._source_states["iCloud"] = "connected"
+        dialog.source_choice.SetStringSelection("Combined")
+        dialog._set_icloud_calendars([(urls[0], "Work"), (urls[1], "Empty"), (urls[2], "Work")])
+        dialog._show_source_status()
+        assert dialog.icloud_calendar_choice.IsEnabled()
+        assert dialog.icloud_calendar_choice.GetItems() == [
+            "All iCloud calendars", "Empty", "Work (1)", "Work (2)"]
+        dialog.title_input.SetValue("Unsaved draft")
+        monkeypatch.setattr(dialog, "refresh_agenda", lambda *_args, **_kwargs: pytest.fail("reloaded"))
+        dialog.icloud_calendar_choice.SetStringSelection("Work (2)")
+        dialog.on_icloud_calendar_choice(None)
+        assert {event["id"] for event in dialog.events} == {
+            "second", next(event["id"] for event in dialog._local_events)}
+        assert dialog.title_input.GetValue() == "Unsaved draft"
+        seen = []
+        monkeypatch.setattr(calendar_ui, "adjacent_item",
+                            lambda items, *_args: seen.extend(items))
+        dialog._navigate_event(today, 1)
+        assert {item.event_id for item in seen if item.source == "iCloud"} == {"second"}
+        assert not dialog._set_icloud_calendars([(urls[2], "Work"), (urls[0], "Work")])
+        assert dialog._icloud_calendar_filter == urls[2]
+        assert dialog._set_icloud_calendars([(urls[0], "Work")])
+        assert dialog._icloud_calendar_filter is None
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
 
 
 def test_change_rechecks_version_before_mutation_and_closes(monkeypatch):
@@ -147,7 +211,7 @@ def test_combined_dialog_loads_icloud_off_ui_thread_and_navigates(tmp_path, monk
 
     def load(*_args):
         calls.append(threading.current_thread() is threading.main_thread())
-        return [remote], "connected"
+        return [remote], "connected", [("https://caldav.icloud.com/work/", "Work")]
 
     monkeypatch.setattr(CalendarDialog, "_load_remote", staticmethod(load))
     dialog = CalendarDialog(None, store, data_dir=tmp_path, initial_source="Combined")
@@ -217,7 +281,7 @@ def test_open_calendar_initial_source_and_legacy_default(tmp_path, monkeypatch):
     from perspective_meetings.calendar_ui import CalendarDialog, open_calendar
 
     app = wx.App.Get() or wx.App(False)
-    monkeypatch.setattr(CalendarDialog, "_load_remote", staticmethod(lambda *_: ([], "connected")))
+    monkeypatch.setattr(CalendarDialog, "_load_remote", staticmethod(lambda *_: ([], "connected", [])))
     monkeypatch.setattr(CalendarDialog, "ShowModal",
                         lambda self: self.source_choice.GetStringSelection())
     monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kwargs: wx.OK)
@@ -263,7 +327,7 @@ def test_session_password_prompt_runs_on_ui_and_retries_in_worker(tmp_path, monk
         calls.append((threading.current_thread() is threading.main_thread(), session))
         if session is None:
             raise icloud_agenda.ICloudPasswordRequired("user@example.com")
-        return [], "connected"
+        return [], "connected", []
 
     def prompt(dialog, email):
         prompts.append((threading.current_thread() is threading.main_thread(), email))

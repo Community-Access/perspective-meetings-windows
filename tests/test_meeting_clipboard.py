@@ -5,8 +5,9 @@ import pytest
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows wx shell")
 wx = pytest.importorskip("wx")
 
-from perspective_meetings.app import MainFrame, MeetingDialog
+from perspective_meetings.app import MainFrame, MeetingDialog, PreferencesDialog
 from perspective_meetings.library import Library
+from perspective_meetings.settings import Preferences, load_preferences
 
 
 @pytest.fixture
@@ -114,11 +115,47 @@ def test_yes_required_and_replacement_warned(workflow, monkeypatch):
     assert "replace" in messages[0][0]
     assert "existing private text" not in repr(messages)
     assert "secret" not in repr(messages)
-    assert messages[0][2] & wx.NO_DEFAULT
+    assert not messages[0][2] & wx.NO_DEFAULT
     clipboard.text = "https://example.org/second?pwd=other-secret"
     monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.YES)
     returned(dialog, callbacks)
     assert dialog.url.GetValue() == clipboard.text
+
+
+def test_opt_in_pastes_empty_field_and_asks_before_replacing(workflow):
+    dialog, clipboard, callbacks, messages = workflow
+    dialog.parent_frame.preferences = Preferences(auto_paste_clipboard_links=True)
+    returned(dialog, callbacks)
+    assert dialog.url.GetValue() == clipboard.text
+    assert "pasted automatically" in dialog.clipboard_status.GetValue()
+    assert not messages
+
+    clipboard.text = "https://example.org/another"
+    returned(dialog, callbacks)
+    assert len(messages) == 1
+    assert "replace" in messages[0][0]
+    assert dialog.url.GetValue() != clipboard.text
+
+
+def test_clipboard_auto_paste_preference_can_be_saved_and_reopened(tmp_path):
+    app = wx.GetApp() or wx.App(False)
+    window = MainFrame(Library(":memory:"), database_path=tmp_path / "meetings.sqlite3")
+    try:
+        with PreferencesDialog(window) as dialog:
+            assert not dialog.auto_paste_clipboard_links.GetValue()
+
+            def save():
+                dialog.auto_paste_clipboard_links.SetValue(True)
+                dialog.on_save(None)
+
+            wx.CallAfter(save)
+            assert dialog.ShowModal() == wx.ID_OK
+        assert load_preferences(tmp_path / "preferences.json").auto_paste_clipboard_links
+        with PreferencesDialog(window) as dialog:
+            assert dialog.auto_paste_clipboard_links.GetValue()
+    finally:
+        window.Close()
+        app.ProcessPendingEvents()
 
 
 def test_do_not_replace_text_changed_while_prompt_open(workflow, monkeypatch):
@@ -173,8 +210,10 @@ def test_unavailable_clipboard_is_nonintrusive_and_retryable(workflow, monkeypat
     assert len(messages) == 1
 
 
-def test_nontext_and_unsupported_links_are_ignored(workflow):
+@pytest.mark.parametrize("auto_paste", [False, True])
+def test_nontext_and_unsupported_links_are_ignored(workflow, auto_paste):
     dialog, clipboard, callbacks, messages = workflow
+    dialog.parent_frame.preferences = Preferences(auto_paste_clipboard_links=auto_paste)
     clipboard.supported = False
     returned(dialog, callbacks)
     clipboard.supported = True
@@ -182,6 +221,7 @@ def test_nontext_and_unsupported_links_are_ignored(workflow):
         clipboard.text = text
         returned(dialog, callbacks)
     assert not messages
+    assert not dialog.url.GetValue()
     assert clipboard.opens == clipboard.closes == 5
 
 

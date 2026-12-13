@@ -75,7 +75,11 @@ def browse(data_dir, session=None):
             raise cloud.ICloudError(
                 "iCloud calendar support is missing. Install the iCloud optional dependencies."
             ) from None
+        calendar_choices = []
         for calendar in calendars:
+            calendar_url = str(calendar.url)
+            cloud._apple_url(calendar_url)
+            calendar_choices.append((calendar_url, str(calendar.name or "(Unnamed calendar)")))
             try:
                 events = cloud.list_events(calendar)
             except Exception:
@@ -100,7 +104,7 @@ def browse(data_dir, session=None):
                          "open Apple Calendar to view them")
         if failed:
             parts.append(f"{failed} calendars could not be loaded")
-        return items, "; ".join(parts)
+        return items, "; ".join(parts), calendar_choices
     finally:
         client.close()
 

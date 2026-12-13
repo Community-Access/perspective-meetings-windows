@@ -1,7 +1,10 @@
 """Session-only CardDAV access. Never log credentials, cards or responses."""
 
-from dataclasses import dataclass, field
 import re
+from dataclasses import dataclass, field
+from datetime import date
+from io import StringIO
+from pathlib import Path
 from urllib.parse import urljoin
 from xml.etree import ElementTree
 
@@ -12,7 +15,20 @@ DAV = "{DAV:}"
 CARD = "{urn:ietf:params:xml:ns:carddav}"
 MAX_RESPONSE = 20 * 1024 * 1024
 _ETAG = re.compile(r'"[\x21\x23-\x7e\x80-\xff]*"')
-_EMAIL_LABEL_TYPES = {"HOME", "WORK", "CELL", "MOBILE", "OTHER", "IPHONE", "MAIN"}
+_EMAIL_LABEL_TYPES = {"HOME", "WORK", "SCHOOL", "CELL", "MOBILE", "OTHER", "IPHONE", "MAIN"}
+_ADDRESS_PARTS = (
+    ("Address PO box", "box"), ("Address extended", "extended"),
+    ("Address street", "street"), ("Address city", "city"),
+    ("Address region", "region"), ("Address postal code", "code"),
+    ("Address country", "country"),
+)
+_ENTRY_NAMES = {"EMAIL", "TEL", "ADR", "URL", "X-ABRELATEDNAMES"}
+_SIMPLE_NAMES = {
+    "TITLE": "Job title", "ROLE": "Role", "NICKNAME": "Nickname", "NOTE": "Note",
+    "ORG": "Organization",
+    "BDAY": "Birthday", "X-PHONETIC-FIRST-NAME": "Phonetic given name",
+    "X-PHONETIC-LAST-NAME": "Phonetic family name",
+}
 
 
 class ContactsError(Exception):
@@ -43,6 +59,36 @@ class ContactField:
     label: str
     value: str
 
+    @property
+    def entry_index(self):
+        """Identify the underlying entry; address components share this index."""
+        return self.index // 10
+
+
+@dataclass(frozen=True)
+class ContactEntry:
+    """New field or entry. Name and Address values are component tuples.
+
+    Kinds: Name, Organization, Note, Job title, Role, Nickname, Birthday,
+    Phonetic given name, Phonetic family name, Email, Phone, Address, URL,
+    Related name.
+    Address parts are PO box, extended, street, city, region, postal code, country.
+    Name parts are family, given, additional, prefix, suffix.
+    Email, Phone, Address, URL and Related name labels can be standard or custom.
+    Other kinds use an empty label; Birthday is an ISO YYYY-MM-DD date.
+    """
+    kind: str
+    value: str | tuple[str, ...]
+    label: str = ""
+
+
+@dataclass(frozen=True)
+class ContactProperty:
+    """An unsupported property exposed for inspection, not editing."""
+    name: str
+    group: str
+    raw: str = field(repr=False)
+
 
 @dataclass(frozen=True)
 class Contact:
@@ -51,15 +97,23 @@ class Contact:
     etag: str
     fields: tuple[ContactField, ...]
     _raw: bytes = field(repr=False, compare=False)
+    read_only: tuple[ContactProperty, ...] = ()
 
 
 def _request(client, url, method, body=None, headers=None):
     """Send only to validated Apple hosts, without DAV library response logging."""
+    auth = client.auth
+    if auth is None:
+        username = getattr(client, "username", None)
+        password = getattr(client, "password", None)
+        if not username or not password:
+            raise ContactsError("An Apple Account and app-specific password are required.")
+        auth = (username, password)
     for _ in range(6):
         _apple_url(url)
         proxies = {url.split(":", 1)[0]: client.proxy} if client.proxy else None
         response = client.session.request(
-            method, url, data=body, headers=headers, auth=client.auth,
+            method, url, data=body, headers=headers, auth=auth,
             timeout=client.timeout, verify=client.ssl_verify_cert, cert=client.ssl_cert,
             proxies=proxies, allow_redirects=False, stream=True,
         )
@@ -86,6 +140,11 @@ def _multistatus(client, url, method, body, depth):
         client, url, method, body.encode("utf-8"),
         {"Depth": str(depth), "Content-Type": "application/xml; charset=utf-8"},
     )
+    if status == 401:
+        raise ContactsError(
+            "iCloud did not accept the sign-in. Check the Apple Account email and "
+            "app-specific password, then reconnect."
+        )
     if status != 207:
         raise ContactsError(f"iCloud contacts request failed (HTTP {status}).")
     try:
@@ -188,6 +247,17 @@ def _summary(card):
 
 def list_contacts(client, book):
     _require_vobject()
+    result = []
+    for url, text in _book_cards(client, book):
+        try:
+            name, emails = _summary(_parse_card(text.encode("utf-8")))
+        except ContactsError:
+            name, emails = "(Unsupported contact; open in Apple Contacts)", ()
+        result.append(ContactSummary(name, url, emails))
+    return result
+
+
+def _book_cards(client, book):
     rows = _multistatus(
         client, book.url, "REPORT",
         '<c:addressbook-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav">'
@@ -198,12 +268,46 @@ def list_contacts(client, book):
         data = props.get(CARD + "address-data")
         if data is None or data.text is None:
             raise ContactsError("iCloud returned an incomplete contact list.")
-        try:
-            name, emails = _summary(_parse_card(data.text.encode("utf-8")))
-        except ContactsError:
-            name, emails = "(Unsupported contact; open in Apple Contacts)", ()
-        result.append(ContactSummary(name, url, emails))
+        result.append((url, data.text))
     return result
+
+
+def backup_contacts(client, destination, cancelled=lambda: False):
+    """Export all address books as vCards without parsing or changing properties."""
+    books = discover_books(client)
+    if not books:
+        raise ContactsError("No iCloud address books were found; no backup was saved.")
+    cards = []
+    for book in books:
+        if cancelled():
+            raise ContactsError("Backup cancelled; no file was saved.")
+        for _, text in _book_cards(client, book):
+            lines = text.strip("\r\n").split("\n")
+            lines = [line.rstrip("\r") for line in lines]
+            if not lines or lines[0].upper() != "BEGIN:VCARD" or lines[-1].upper() != "END:VCARD":
+                raise ContactsError("iCloud returned invalid contact data; no backup was saved.")
+            cards.append(("\r\n".join(lines) + "\r\n").encode("utf-8"))
+    if cancelled():
+        raise ContactsError("Backup cancelled; no file was saved.")
+    path = Path(destination)
+    created = False
+    try:
+        with path.open("xb") as stream:
+            created = True
+            for card in cards:
+                stream.write(card)
+    except FileExistsError:
+        raise ContactsError("Choose a new backup file; existing files are not overwritten.") from None
+    except OSError:
+        if created:
+            try:
+                path.unlink()
+            except OSError:
+                raise ContactsError(
+                    "Could not save the backup. A partial file may remain at the chosen location."
+                ) from None
+        raise ContactsError("Could not save the backup; check the chosen location.") from None
+    return len(cards)
 
 
 def _blocks(raw):
@@ -227,6 +331,45 @@ def _logical(block):
     return lines[0] + "".join(line[1:] for line in lines[1:])
 
 
+def _unescaped_count(value, separator):
+    escaped = False
+    count = 0
+    for char in value:
+        if not escaped and char == separator:
+            count += 1
+        if not escaped and char == "\\":
+            escaped = True
+        else:
+            escaped = False
+    return count
+
+
+def _validate_date(value):
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError
+        date.fromisoformat(value)
+    except ValueError:
+        raise ContactsError("Enter a birthday as a valid YYYY-MM-DD date.") from None
+
+
+def _serialize_nickname(item):
+    value = (item.value.replace("\\", "\\\\").replace("\n", "\\n")
+             .replace(";", "\\;").replace(",", "\\,"))
+    output = StringIO()
+    _require_vobject().base.foldOneLine(
+        output, f"{item.group + '.' if item.group else ''}NICKNAME:{value}")
+    return output.getvalue()
+
+
+def _label_value(label):
+    standard = {name.lower(): name for name in (
+        "Home", "Work", "School", "Other", "Spouse", "Partner", "Father",
+        "Mother", "Parent", "Brother", "Sister", "Child", "Friend", "Assistant", "Manager",
+    )}
+    return f"_$!<{standard[label.lower()]}>!$_" if label.lower() in standard else label
+
+
 def _editable(raw):
     vobject = _require_vobject()
     card = _parse_card(raw)
@@ -236,6 +379,7 @@ def _editable(raw):
     blocks = _blocks(raw)
     queues = {key: list(value) for key, value in card.contents.items()}
     parsed = {}
+    raw_values = {}
     for block_index, block in enumerate(blocks):
         try:
             line = vobject.base.textLineToContentLine(_logical(block))
@@ -251,6 +395,7 @@ def _editable(raw):
         if (item.group or "").lower() != (line.group or "").lower():
             raise ContactsError("This contact contains ambiguous grouped fields.")
         parsed[block_index] = item
+        raw_values[block_index] = line.value
     if any(queues.values()):
         raise ContactsError("This contact contains unsupported fields; use Apple Contacts.")
     labels = {}
@@ -262,9 +407,21 @@ def _editable(raw):
         name = item.name.upper()
         if any(key in item.params for key in ("ENCODING", "CHARSET", "VALUE")):
             continue
-        if name in ("FN", "NOTE", "EMAIL", "TEL") and isinstance(item.value, str):
+        if ((name == "N" and _unescaped_count(raw_values[index], ";") > 4)
+                or (name == "ADR" and _unescaped_count(raw_values[index], ";") > 6)
+                or (name == "ORG" and _unescaped_count(raw_values[index], ",") > 0)):
+            continue
+        if name in ("FN", "EMAIL", "TEL", "ADR", "URL", "X-ABRELATEDNAMES") or (
+                name in _SIMPLE_NAMES and name != "ORG"):
+            if name == "NICKNAME" and (item.params or _unescaped_count(raw_values[index], ",") > 0):
+                continue
+            if name == "BDAY":
+                try:
+                    _validate_date(item.value)
+                except (ContactsError, TypeError):
+                    continue
             label = ""
-            if name in ("EMAIL", "TEL"):
+            if name in _ENTRY_NAMES:
                 group_labels = labels.get((item.group or "").lower(), [])
                 if len(group_labels) > 1:
                     continue
@@ -276,9 +433,17 @@ def _editable(raw):
                     types = [x for x in item.params.get("TYPE", [])
                              if x.upper() not in ("INTERNET", "VOICE", "PREF")]
                     label = ", ".join(types)
-            fields.append(ContactField(index * 10, {
-                "FN": "Display name", "NOTE": "Note", "EMAIL": "Email", "TEL": "Phone",
-            }[name], label, item.value))
+            if name == "ADR":
+                if all(isinstance(getattr(item.value, attr, None), str)
+                       for _, attr in _ADDRESS_PARTS):
+                    for sub, (kind, attr) in enumerate(_ADDRESS_PARTS):
+                        fields.append(ContactField(index * 10 + sub, kind, label,
+                                                   getattr(item.value, attr)))
+            elif isinstance(item.value, str):
+                fields.append(ContactField(index * 10, {
+                    "FN": "Display name", "EMAIL": "Email", "TEL": "Phone", "URL": "URL",
+                    "X-ABRELATEDNAMES": "Related name", **_SIMPLE_NAMES,
+                }[name], label, item.value))
         elif name == "N" and hasattr(item.value, "family"):
             for sub, (kind, attribute) in enumerate((
                 ("Family name", "family"), ("Given name", "given"),
@@ -304,22 +469,83 @@ def load_contact(client, url):
     etag = headers.get("ETag", "")
     if not _ETAG.fullmatch(etag):
         raise ContactsError("iCloud did not provide a strong contact version; editing is blocked.")
-    card, _, _, _, fields = _editable(raw)
+    card, blocks, parsed, _, fields = _editable(raw)
     name, _ = _summary(card)
-    return Contact(name, final_url, etag, fields, raw)
+    editable_blocks = {item.entry_index for item in fields}
+    def partially_editable(item):
+        if item.name.upper() == "ORG":
+            return (not isinstance(item.value, list) or len(item.value) > 10
+                    or not all(isinstance(value, str) for value in item.value))
+        if item.name.upper() == "N":
+            return not all(isinstance(getattr(item.value, attr, None), str)
+                           for attr in ("family", "given", "additional", "prefix", "suffix"))
+        return False
+
+    read_only = tuple(ContactProperty(item.name, item.group or "", blocks[index])
+                      for index, item in parsed.items()
+                      if index not in editable_blocks or partially_editable(item))
+    return Contact(name, final_url, etag, fields, raw, read_only)
 
 
-def save_contact(client, contact, changes):
+def save_contact(client, contact, changes=None, *, additions=(), removals=(),
+                 confirm_entry_changes=False):
+    """Save edits with If-Match, preserving untouched raw properties.
+
+    changes maps ContactField.index to (value, label). Address components share
+    a label. additions contains ContactEntry objects; removals contains any
+    ContactField.index belonging to each entry; removing Organization removes
+    its units too. Name and display name cannot be removed. A UI must obtain confirmation
+    before passing confirm_entry_changes=True for additions or removals.
+    Unsupported or shared groups are rejected instead of partially deleted.
+    """
     vobject = _require_vobject()
     if not _ETAG.fullmatch(contact.etag):
         raise ContactsError("The contact version is invalid; reload it first.")
     _, blocks, parsed, labels, fields = _editable(contact._raw)
     by_id = {item.index: item for item in fields}
-    if not changes or any(index not in by_id for index in changes):
+    if changes is None:
+        changes = {}
+    if not isinstance(changes, dict) or not isinstance(additions, (tuple, list)) or not isinstance(removals, (tuple, list)):
+        raise ContactsError("Enter valid contact changes.")
+    if (additions or removals) and confirm_entry_changes is not True:
+        raise ContactsError("Confirm adding or removing contact entries before saving.")
+    if (not changes and not additions and not removals) or any(index not in by_id for index in changes):
         raise ContactsError("Select an editable contact field to change.")
     changed_blocks = set()
     label_changes = {}
     used_groups = {(item.group or "").lower() for item in parsed.values()}
+    removed_blocks = set()
+    for index in removals:
+        if not isinstance(index, int) or index not in by_id:
+            raise ContactsError("Select an editable entry to remove.")
+        block_index = index // 10
+        item = parsed[block_index]
+        if item.name.upper() not in _ENTRY_NAMES | set(_SIMPLE_NAMES) or block_index in removed_blocks:
+            raise ContactsError("Select each removable field only once.")
+        if item.name.upper() == "ORG" and (len(item.value) > 10 or
+                not all(isinstance(value, str) for value in item.value)):
+            raise ContactsError("This organization contains unsupported components.")
+        if any(change_index // 10 == block_index for change_index in changes):
+            raise ContactsError("An entry cannot be edited and removed together.")
+        group = (item.group or "").lower()
+        if group:
+            members = [(i, x) for i, x in parsed.items() if (x.group or "").lower() == group]
+            group_labels = labels.get(group, [])
+            if (len(group_labels) > 1 or len(members) != 1 + len(group_labels)
+                    or any(label_item.params for _, label_item in group_labels)):
+                raise ContactsError("This entry has shared or unsupported grouped data; use Apple Contacts.")
+            removed_blocks.update(i for i, _ in group_labels)
+        removed_blocks.add(block_index)
+    requested_labels = {}
+    for index, pair in changes.items():
+        if not isinstance(pair, tuple) or len(pair) != 2 or not all(isinstance(x, str) for x in pair):
+            raise ContactsError("Enter a valid contact field and label.")
+        original = by_id[index]
+        if pair[1] != original.label:
+            block_index = index // 10
+            if block_index in requested_labels and requested_labels[block_index] != pair[1]:
+                raise ContactsError("An entry cannot have conflicting labels.")
+            requested_labels[block_index] = pair[1]
     for index, pair in changes.items():
         if not isinstance(pair, tuple) or len(pair) != 2 or not all(isinstance(x, str) for x in pair):
             raise ContactsError("Enter a valid contact field and label.")
@@ -327,20 +553,26 @@ def save_contact(client, contact, changes):
         if any(ord(c) < 32 and c not in "\n\t" or ord(c) == 127 for c in value + label):
             raise ContactsError("The contact field contains unsupported control characters.")
         original = by_id[index]
-        if not value.strip() and original.kind in ("Display name", "Email", "Phone"):
-            raise ContactsError("Display names, email addresses and phone numbers cannot be empty.")
         block_index, sub = divmod(index, 10)
         item = parsed[block_index]
-        if original.kind not in ("Email", "Phone") and label != original.label:
-            raise ContactsError("Labels can only be changed on email addresses and phone numbers.")
+        if not value.strip() and original.kind in ("Display name", "Email", "Phone", "URL", "Related name"):
+            raise ContactsError("Display names, email addresses, phone numbers, URLs and related names cannot be empty.")
+        if item.name.upper() in set(_SIMPLE_NAMES) - {"NOTE", "ORG"} and not value.strip():
+            raise ContactsError("A field cannot be empty; confirm its removal instead.")
+        if item.name.upper() == "BDAY":
+            _validate_date(value)
+        if item.name.upper() not in _ENTRY_NAMES and label != original.label:
+            raise ContactsError("Labels can only be changed on email, phone, address, URL and related name entries.")
         if item.name.upper() == "N":
             setattr(item.value, ("family", "given", "additional", "prefix", "suffix")[sub], value)
         elif item.name.upper() == "ORG":
             item.value[sub] = value
+        elif item.name.upper() == "ADR":
+            setattr(item.value, _ADDRESS_PARTS[sub][1], value)
         else:
             item.value = value
         changed_blocks.add(block_index)
-        if label != original.label:
+        if label != original.label and block_index not in label_changes:
             if "\n" in label or "\t" in label or not label.strip():
                 raise ContactsError("Enter a single-line label for the email or phone number.")
             group = (item.group or "").lower()
@@ -364,22 +596,104 @@ def save_contact(client, contact, changes):
             existing = labels.get(group, [])
             if existing:
                 label_index, label_item = existing[0]
-                label_item.value = label
+                if label_item.params or not isinstance(label_item.value, str):
+                    raise ContactsError("This label contains unsupported data; use Apple Contacts.")
+                label_item.value = _label_value(label)
                 changed_blocks.add(label_index)
+                label_changes[block_index] = None
             else:
                 label_item = vobject.base.ContentLine("X-ABLABEL", {}, "", group=item.group)
                 # Use vCard's text behavior to escape label values.
                 template = vobject.readOne("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:x\r\n"
                                            "X-ABLABEL:x\r\nEND:VCARD\r\n")
                 label_item.behavior = template.contents["x-ablabel"][0].behavior
-                label_item.value = label
+                label_item.value = _label_value(label)
                 label_changes[block_index] = label_item
+    for index in changed_blocks:
+        item = parsed[index]
+        if item.name.upper() == "ADR" and not any(
+                getattr(item.value, attr).strip() for _, attr in _ADDRESS_PARTS):
+            raise ContactsError("An address cannot be empty; confirm its removal instead.")
+    added_blocks = []
+    added_simple = set()
+    for entry in additions:
+        simple_kinds = {kind: name for name, kind in _SIMPLE_NAMES.items()}
+        simple_kinds["Name"] = "N"
+        if not isinstance(entry, ContactEntry) or entry.kind not in ("Email", "Phone", "Address", "URL", "Related name", *simple_kinds):
+            raise ContactsError("Enter a supported contact field.")
+        labeled = entry.kind in ("Email", "Phone", "Address", "URL", "Related name")
+        if (not isinstance(entry.label, str) or
+                (labeled and (not entry.label.strip() or any(
+                    ord(c) < 32 or ord(c) == 127 for c in entry.label))) or
+                (not labeled and entry.label)):
+            raise ContactsError("Enter a valid label for the new field.")
+        if not labeled and (entry.kind in added_simple or any(
+                item.name.upper() == simple_kinds[entry.kind] for item in parsed.values())):
+            raise ContactsError("This contact already has that field; edit it instead.")
+        if not labeled:
+            added_simple.add(entry.kind)
+        if entry.kind in ("Address", "Name"):
+            expected = 7 if entry.kind == "Address" else 5
+            if (not isinstance(entry.value, tuple) or len(entry.value) != expected
+                    or not all(isinstance(value, str) for value in entry.value)
+                    or not any(value.strip() for value in entry.value)):
+                raise ContactsError(f"Enter {expected} name or address components, including at least one value.")
+            values = entry.value
+        else:
+            if not isinstance(entry.value, str) or not entry.value.strip():
+                raise ContactsError("Enter a nonempty field value.")
+            values = (entry.value,)
+        if entry.kind == "Birthday":
+            _validate_date(entry.value)
+        if any(any(ord(c) < 32 and c not in "\n\t" or ord(c) == 127 for c in value)
+               for value in values):
+            raise ContactsError("The contact field contains unsupported control characters.")
+        group = ""
+        if labeled:
+            n = 1
+            while f"item{n}" in used_groups:
+                n += 1
+            group = f"item{n}"
+            used_groups.add(group)
+        name = {"Email": "EMAIL", "Phone": "TEL", "Address": "ADR", "URL": "URL",
+                "Related name": "X-ABRELATEDNAMES", **simple_kinds}[entry.kind]
+        template = vobject.readOne(
+            f"BEGIN:VCARD\r\nVERSION:3.0\r\nFN:x\r\n{name}:"
+            f"{';;;;;;' if name == 'ADR' else ';;;;' if name == 'N' else 'x'}\r\n"
+            "X-ABLABEL:x\r\nEND:VCARD\r\n")
+        new_item = template.contents[name.lower()][0]
+        new_item.group = group or None
+        if name == "ADR":
+            for (_, attr), value in zip(_ADDRESS_PARTS, values):
+                setattr(new_item.value, attr, value)
+        elif name == "N":
+            for attr, value in zip(("family", "given", "additional", "prefix", "suffix"), values):
+                setattr(new_item.value, attr, value)
+        elif name == "ORG":
+            new_item.value = [values[0]]
+        else:
+            new_item.value = values[0]
+        serialized = _serialize_nickname(new_item) if name == "NICKNAME" else new_item.serialize()
+        if labeled:
+            new_label = template.contents["x-ablabel"][0]
+            new_label.group = group
+            new_label.value = _label_value(entry.label)
+            serialized += new_label.serialize()
+        added_blocks.append(serialized)
     for index in sorted(changed_blocks):
         newline = "\r\n" if blocks[index].endswith("\r\n") else "\n"
-        blocks[index] = parsed[index].serialize().replace("\r\n", newline)
-        if index in label_changes:
+        item = parsed[index]
+        serialized = _serialize_nickname(item) if item.name.upper() == "NICKNAME" else item.serialize()
+        blocks[index] = serialized.replace("\r\n", newline)
+        if label_changes.get(index) is not None:
             blocks[index] += label_changes[index].serialize().replace("\r\n", newline)
-    updated = "".join(blocks).encode("utf-8")
+    end_indices = [i for i, block in enumerate(blocks) if _logical(block).upper() == "END:VCARD"]
+    if len(end_indices) != 1:
+        raise ContactsError("This contact has an invalid ending.")
+    end_index = end_indices[0]
+    newline = "\r\n" if blocks[end_index].endswith("\r\n") else "\n"
+    blocks[end_index] = "".join(block.replace("\r\n", newline) for block in added_blocks) + blocks[end_index]
+    updated = "".join(block for index, block in enumerate(blocks) if index not in removed_blocks).encode("utf-8")
     _editable(updated)
     status, _, _, _ = _request(
         client, contact.url, "PUT", updated,

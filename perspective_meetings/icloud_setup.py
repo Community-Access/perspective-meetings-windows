@@ -1,4 +1,4 @@
-"""Preparation guidance for the experimental iCloud calendar connection."""
+"""Preparation guidance for the iCloud calendar connection."""
 
 import wx
 
@@ -6,8 +6,8 @@ from .context_help import bind_context_help
 
 APPLE_ACCOUNT_URL = "https://account.apple.com/"
 SETUP_GUIDANCE = (
-    "iCloud calendar integration is experimental and has not been verified with "
-    "a live iCloud account. Back up important calendar data before trying it.\n\n"
+    "iCloud calendar operations have not been fully verified with a live iCloud "
+    "account. Back up important calendar data before trying them.\n\n"
     "Your Apple Account must have two-factor authentication enabled. Open Apple "
     "Account, sign in with Apple, then choose Sign-In and Security and "
     "App-Specific Passwords. Generate a password for Perspective Meetings.\n\n"
@@ -45,7 +45,7 @@ class ICloudSetupDialog(wx.Dialog):
                                    "Sign in and manage passwords on Apple's website.",
                 self.close_button: "Close these instructions without connecting or changing anything.",
             },
-            "iCloud calendar integration is experimental and requires live-account testing. "
+            "iCloud changes are made directly to your account. "
             "No credentials are entered or saved in this window.",
             title="iCloud Setup Help",
         )

@@ -143,6 +143,16 @@ class Library:
         return [self._meeting(row) for row in rows]
 
     @_storage_errors
+    def folder_meeting_counts(self):
+        return {
+            row["folder_id"]: row["count"]
+            for row in self._db.execute(
+                "SELECT folder_id, COUNT(*) AS count FROM meetings "
+                "WHERE deleted = 0 AND folder_id IS NOT NULL GROUP BY folder_id"
+            )
+        }
+
+    @_storage_errors
     def list_folders(self):
         return [dict(row) for row in self._db.execute(
             "SELECT id, name, parent_id FROM folders ORDER BY name COLLATE NOCASE, id"

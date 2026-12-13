@@ -160,7 +160,10 @@ def test_icloud_loaded_event_and_input_convert_at_boundary():
         dialog._fill({"title": "Example", "start": "2026-03-04 09:00",
                       "end": "2026-03-04 10:00", "zone": "UTC",
                       "interval": "1", "count": "1", "repeat": "None"})
-        assert dialog.inputs["start"].GetValue() == "04/03/2026 09:00"
+        assert dialog.inputs["start_date"].GetValue() == "04/03/2026"
+        assert dialog.inputs["start_time"].GetValue() == "09:00"
+        assert dialog.inputs["end_date"].GetValue() == "04/03/2026"
+        assert dialog.inputs["end_time"].GetValue() == "10:00"
         assert dialog._input_time("start") == "2026-03-04 09:00"
     finally:
         dialog.executor.shutdown(wait=False)

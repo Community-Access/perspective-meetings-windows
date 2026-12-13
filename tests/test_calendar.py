@@ -315,7 +315,7 @@ def test_combined_calendar_refreshes_off_ui_thread_when_opened_and_navigated(tmp
 
     def load(source, _path, start, end):
         calls.append((source, start, end, threading.current_thread() is threading.main_thread()))
-        return [], "connected"
+        return ([], "connected", []) if source == "iCloud" else ([], "connected")
 
     monkeypatch.setattr(CalendarDialog, "_load_remote", staticmethod(load))
     dialog = CalendarDialog(None, store, data_dir=tmp_path)

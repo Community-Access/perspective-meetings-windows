@@ -1,21 +1,17 @@
 # Windows release build groundwork
 
-The build script produces **unsigned development builds**, not a production
-release pipeline. An owner may sign a test build afterward; a signature does
-not mean it has passed release acceptance. There is no configured trusted
-update feed or update installation.
-Update-check and staging code is groundwork only. The release
-owner must supply a reviewed, pinned build environment, sign the executable and
-installer with their own approved Authenticode process, verify signatures and
-hashes, and perform clean-machine, upgrade and accessibility acceptance tests
-before publication. Never place signing credentials in the source or artifacts.
-The installer script has compiled with Inno Setup 6.0.5, but installation,
-uninstallation and upgrade behavior still need isolated-machine testing.
-The provided build packages unsigned executables: for release, sign and verify
-the executable in the one-folder tree first, then rebuild the ZIP and installer
-from that signed tree, sign the installer, and verify the resulting artifacts.
-Do not merely sign the installer around an unsigned executable. That handoff is
-external to this script; its `UNSIGNED` outputs must not be published as signed.
+The Windows companion is developed in partnership with Techopolis, whose
+original work and innovation made it possible. See the
+[partnership and Techopolis attribution](../USER-GUIDE.md#partnership-and-techopolis).
+
+The build produces unsigned development artifacts by default. An optional
+release build uses QUILL's Azure Trusted Signing script, signs and verifies
+the application binaries before packaging, and uses Inno Setup to sign the
+installer and uninstaller. A signature does not establish release acceptance.
+The release owner must review dependencies, verify hashes and signatures, and
+perform clean-machine, upgrade and accessibility acceptance tests before
+publication. Never place signing credentials in source or artifacts.
+There is no configured trusted update feed or update installation.
 
 ## Prerequisites and build
 
@@ -32,12 +28,23 @@ files in that directory are included in PyInstaller's internal
 `perspective_meetings\assets` package directory for runtime lookup, and in
 `assets` beside the executable.
 
-From `windows`:
+From the repository root:
 
 ```powershell
 python packaging\build.py --output packaging\build-output
 python packaging\build.py --output packaging\installer-output --installer --iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+python packaging\build.py --output packaging\signed-output --installer --iscc "C:\path\to\ISCC.exe" --signer "C:\QUILL\scripts\code_signing.py"
 ```
+
+Run the first command for the portable and one-folder development builds.
+Run the second only if you also need an installer and have Inno Setup at
+the supplied path; adjust that path for your machine. The third uses the
+existing QUILL signer and requires an authorized Azure Trusted Signing
+credential and its toolchain. It fails if signing or verification fails.
+Use separate, new
+output directories as shown. If a command reports a missing dependency or
+license, correct the named prerequisite in the same Python environment and
+choose a new output directory before retrying.
 
 Each output directory must not already exist. The script fails if prerequisites
 are missing and never removes or overwrites an existing output. It produces a
@@ -48,6 +55,28 @@ Python, wxPython, numpy, PyInstaller and distributions detected in PyInstaller's
 analysis are included with both editions. Build in an isolated environment to
 avoid unintentionally bundling unrelated installed packages, and review all
 third-party attribution and dependency licenses before publishing.
+
+Bundled dependencies include `recurring-ical-events` and `x-wr-timezone`,
+licensed under the GNU Lesser General Public License, version 3 or later.
+Their license texts and a copy of the GNU GPL are in the `licenses` directory.
+The [application source](https://github.com/Community-Access/perspective-meetings-windows)
+and the build instructions above can be used to rebuild with modified library
+versions. The libraries' source is available from
+[recurring-ical-events](https://pypi.org/project/recurring-ical-events/) and
+[x-wr-timezone](https://pypi.org/project/x-wr-timezone/).
+
+## Validate before distributing
+
+1. In an isolated test environment, extract the portable ZIP to a writable
+   folder and start the executable. Create a synthetic meeting, exit and
+   reopen to check that data persists beside the executable.
+2. Separately test the installer, app launch, upgrade and both data-retaining
+   and explicitly confirmed data-removing uninstall paths. Check the actual
+   remaining data; do not test destructive paths against important data.
+3. Complete keyboard and screen-reader testing, manual integration tests,
+   license review, signing and signature/hash verification. Record results
+   and unresolved failures. Neither signing nor an automated test pass alone
+   is evidence of release acceptance.
 
 The installed/source edition uses `%LOCALAPPDATA%\Perspective Meetings`.
 Only a frozen executable with `perspective-meetings.portable` **beside the

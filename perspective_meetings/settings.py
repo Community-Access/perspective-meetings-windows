@@ -11,23 +11,99 @@ from pathlib import Path
 from .date_format import FORMATS
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class Preferences:
-    tray_enabled: bool = False
-    close_to_tray: bool = False
     minimize_to_tray: bool = False
     start_at_sign_in: bool = False
-    reminder_notifications: bool = False
+    reminder_mode: str = "both"
+    reminder_scope: str = "all"
+    reminder_lead_minutes: tuple[int, ...] = (15,)
+    reminder_snooze_minutes: int = 5
+    icloud_reminders_enabled: bool = False
     date_format: str = "windows"
+    auto_paste_clipboard_links: bool = False
+
+    def __init__(
+        self,
+        minimize_to_tray: bool = False,
+        start_at_sign_in: bool = False,
+        reminder_notifications: bool | None = None,
+        date_format: str = "windows",
+        auto_paste_clipboard_links: bool = False,
+        *,
+        reminder_mode: str | None = None,
+        reminder_scope: str | None = None,
+        reminder_lead_minutes: tuple[int, ...] = (15,),
+        reminder_snooze_minutes: int = 5,
+        icloud_reminders_enabled: bool = False,
+    ):
+        if reminder_notifications is not None and type(reminder_notifications) is not bool:
+            raise ValueError("Preferences must contain true or false values.")
+        if reminder_mode is None:
+            reminder_mode = (
+                "window" if reminder_notifications is False else "both"
+            )
+        elif (
+            reminder_notifications is not None
+            and reminder_notifications != (reminder_mode in ("windows", "both"))
+        ):
+            raise ValueError("Reminder mode conflicts with the legacy notification setting.")
+        if reminder_scope is None:
+            reminder_scope = "selected" if reminder_notifications is not None else "all"
+        values = {
+            "minimize_to_tray": minimize_to_tray,
+            "start_at_sign_in": start_at_sign_in,
+            "reminder_mode": reminder_mode,
+            "reminder_scope": reminder_scope,
+            "reminder_lead_minutes": reminder_lead_minutes,
+            "reminder_snooze_minutes": reminder_snooze_minutes,
+            "icloud_reminders_enabled": icloud_reminders_enabled,
+            "date_format": date_format,
+            "auto_paste_clipboard_links": auto_paste_clipboard_links,
+        }
+        for name, value in values.items():
+            object.__setattr__(self, name, value)
+        self.__post_init__()
+
+    @property
+    def reminder_notifications(self) -> bool:
+        """Compatibility view for callers that only handle Windows notifications."""
+        return self.reminder_mode in ("windows", "both")
 
     def __post_init__(self):
-        if any(type(value) is not bool for key, value in asdict(self).items()
-               if key != "date_format"):
+        boolean_fields = (
+            "minimize_to_tray",
+            "start_at_sign_in",
+            "icloud_reminders_enabled",
+            "auto_paste_clipboard_links",
+        )
+        if any(type(getattr(self, name)) is not bool for name in boolean_fields):
             raise ValueError("Preferences must contain true or false values.")
+        if not isinstance(self.reminder_mode, str) or self.reminder_mode not in {
+            "window", "windows", "both", "none"
+        }:
+            raise ValueError("Unrecognized reminder delivery mode.")
+        if not isinstance(self.reminder_scope, str) or self.reminder_scope not in {
+            "all", "selected"
+        }:
+            raise ValueError("Unrecognized reminder event scope.")
+        if (
+            not isinstance(self.reminder_lead_minutes, tuple)
+            or not self.reminder_lead_minutes
+            or any(type(value) is not int or not 1 <= value <= 525600
+                   for value in self.reminder_lead_minutes)
+            or len(set(self.reminder_lead_minutes)) != len(self.reminder_lead_minutes)
+        ):
+            raise ValueError(
+                "Reminder lead times must be distinct whole minutes from 1 to 525600."
+            )
+        if (
+            type(self.reminder_snooze_minutes) is not int
+            or not 1 <= self.reminder_snooze_minutes <= 1440
+        ):
+            raise ValueError("The reminder snooze interval must be from 1 to 1440 minutes.")
         if not isinstance(self.date_format, str) or self.date_format not in FORMATS:
             raise ValueError("Unrecognized calendar date format.")
-        if not self.tray_enabled and (self.close_to_tray or self.minimize_to_tray):
-            raise ValueError("Enable the tray icon before choosing tray behavior.")
 
 
 def load_preferences(path: Path) -> Preferences:
@@ -42,15 +118,38 @@ def load_preferences(path: Path) -> Preferences:
         legacy_keys = {"tray_enabled", "close_to_tray", "minimize_to_tray"}
         startup_keys = legacy_keys | {"start_at_sign_in"}
         notification_keys = startup_keys | {"reminder_notifications"}
+        legacy_date_keys = notification_keys | {"date_format"}
+        legacy_current_keys = legacy_date_keys | {"auto_paste_clipboard_links"}
         current_keys = set(asdict(Preferences()))
         if not isinstance(data, dict) or set(data) not in (
-            legacy_keys, startup_keys, notification_keys, current_keys
+            legacy_keys, startup_keys, notification_keys, legacy_date_keys,
+            legacy_current_keys, current_keys,
         ):
             raise ValueError("Unrecognized preferences.")
-        if set(data) == legacy_keys:
-            data["start_at_sign_in"] = False
-        data.setdefault("reminder_notifications", False)
+        if "tray_enabled" in data:
+            if (type(data["tray_enabled"]) is not bool
+                    or type(data["close_to_tray"]) is not bool
+                    or type(data["minimize_to_tray"]) is not bool):
+                raise ValueError("Preferences must contain true or false values.")
+            if not data["tray_enabled"] and (data["close_to_tray"] or data["minimize_to_tray"]):
+                raise ValueError("Invalid legacy tray preferences.")
+            del data["tray_enabled"]
+            del data["close_to_tray"]
+        data.setdefault("start_at_sign_in", False)
+        if "reminder_mode" not in data:
+            legacy_notifications = data.pop("reminder_notifications", False)
+            if type(legacy_notifications) is not bool:
+                raise ValueError("Preferences must contain true or false values.")
+            data["reminder_mode"] = "both" if legacy_notifications else "window"
+            data["reminder_scope"] = "selected"
         data.setdefault("date_format", "windows")
+        data.setdefault("auto_paste_clipboard_links", False)
+        data.setdefault("reminder_scope", "all")
+        data.setdefault("reminder_lead_minutes", (15,))
+        data.setdefault("reminder_snooze_minutes", 5)
+        data.setdefault("icloud_reminders_enabled", False)
+        if isinstance(data.get("reminder_lead_minutes"), list):
+            data["reminder_lead_minutes"] = tuple(data["reminder_lead_minutes"])
         return Preferences(**data)
     except (ValueError, TypeError, UnicodeError) as exc:
         raise ValueError("Preferences are invalid. They were not changed.") from exc

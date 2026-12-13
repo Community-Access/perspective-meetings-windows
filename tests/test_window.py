@@ -1,7 +1,8 @@
 import json
 import sys
+from concurrent.futures import Future
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,7 @@ from perspective_meetings.app import (
     MainFrame,
     MeetingDialog,
     Palette,
+    PreferencesDialog,
 )
 from perspective_meetings.library import Library
 from perspective_meetings.settings import Preferences, load_preferences
@@ -47,6 +49,290 @@ def test_search_location_and_palette_share_commands(frame):
     with Palette(frame) as palette:
         palette.search.SetValue("join meeting")
         assert palette.filtered[0].reason() == "Select a meeting first."
+
+
+def test_meeting_context_menu_includes_scheduling_and_export(monkeypatch):
+    class Item:
+        def Enable(self, enabled):
+            self.enabled = enabled
+
+    class Menu:
+        def __init__(self):
+            self.items = {}
+            self.handlers = {}
+
+        def Append(self, _id, title):
+            item = Item()
+            self.items[title] = item
+            return item
+
+        def Bind(self, _event, handler, item):
+            self.handlers[item] = handler
+
+        def Destroy(self):
+            pass
+
+    titles = [
+        "New Meeting", "Edit Meeting", "Join Meeting", "Export Calendar Event (.ics)",
+        "Export Selected Meeting", "Create Local Calendar Event from Selected Meeting",
+        "Create iCloud Calendar Event from Selected Meeting", "Unrelated",
+    ]
+    commands = [
+        SimpleNamespace(title=title, reason=lambda title=title: (
+            "Select a meeting first." if title == "Join Meeting" else ""))
+        for title in titles
+    ]
+    menus, executed = [], []
+    frame = SimpleNamespace(commands=commands, PopupMenu=menus.append, execute=executed.append)
+    monkeypatch.setattr(wx, "Menu", Menu)
+    MainFrame.context_menu(frame, None)
+    menu = menus[0]
+    assert set(menu.items) == set(titles) - {"Unrelated"}
+    assert not menu.items["Join Meeting"].enabled
+    item = menu.items["Create iCloud Calendar Event from Selected Meeting"]
+    assert item.enabled
+    menu.handlers[item](None)
+    assert executed == [commands[-2]]
+
+
+def test_meeting_mouse_context_selects_clicked_item(monkeypatch):
+    class Menu:
+        def Append(self, _id, _title):
+            return SimpleNamespace(Enable=lambda _enabled: None)
+
+        def Bind(self, *_args):
+            pass
+
+        def Destroy(self):
+            pass
+
+    calls = []
+    selected = SimpleNamespace(ScreenToClient=lambda point: point,
+                               HitTest=lambda point: 2,
+                               SetSelection=lambda index: calls.append(index))
+    frame = SimpleNamespace(
+        list=selected, commands=[],
+        on_meeting_selected=lambda _event: calls.append("updated"),
+        PopupMenu=lambda _menu: calls.append("menu"),
+    )
+    event = SimpleNamespace(GetPosition=lambda: wx.Point(10, 10))
+    monkeypatch.setattr(wx, "Menu", Menu)
+    MainFrame.context_menu(frame, event)
+    assert calls == [2, "updated", "menu"]
+
+
+def test_switch_view_keeps_current_view_when_leave_is_refused():
+    current = SimpleNamespace(can_leave=lambda: False, Hide=lambda: pytest.fail("hidden"))
+    frame = SimpleNamespace(
+        current_view="events", view_panels={"events": current, "meetings": object()},
+        _contacts_view_account=lambda: pytest.fail("unexpected sign-in"),
+    )
+    assert not MainFrame.switch_view(frame, "meetings")
+    assert frame.current_view == "events"
+
+
+def test_refresh_targets_current_view():
+    calls = []
+    contacts = SimpleNamespace(
+        book=None,
+        on_find_books=lambda _event: calls.append("find books"),
+        on_refresh=lambda _event: calls.append("contacts"),
+    )
+    frame = SimpleNamespace(
+        current_view="meetings",
+        reload=lambda: calls.append("meetings"),
+        view_panels={
+            "events": SimpleNamespace(on_refresh=lambda _event: calls.append("events")),
+            "contacts": contacts,
+        },
+    )
+    MainFrame.refresh_current_view(frame)
+    frame.current_view = "events"
+    MainFrame.refresh_current_view(frame)
+    frame.current_view = "contacts"
+    MainFrame.refresh_current_view(frame)
+    contacts.book = object()
+    MainFrame.refresh_current_view(frame)
+    assert calls == ["meetings", "events", "find books", "contacts"]
+
+
+def test_switch_view_activates_and_focuses_target():
+    calls = []
+    current = SimpleNamespace(Hide=lambda: calls.append("hide meetings"))
+    target = SimpleNamespace(Show=lambda: calls.append("show events"),
+                             agenda_date=SimpleNamespace(SetFocus=lambda: calls.append("focus")))
+    frame = SimpleNamespace(
+        current_view="meetings", view_panels={"meetings": current},
+        _create_view=lambda view, account: target,
+        view_sizer=SimpleNamespace(Add=lambda *_args: calls.append("add events")),
+        Layout=lambda: calls.append("layout"),
+        SetTitle=lambda title: calls.append(title),
+    )
+    assert MainFrame.switch_view(frame, "events")
+    assert frame.current_view == "events" and frame.view_panels["events"] is target
+    assert calls == ["add events", "hide meetings", "show events", "layout",
+                     "Events - Perspective Meetings", "focus"]
+
+
+def test_checked_view_command_reports_current_state():
+    bindings = []
+    menu = SimpleNamespace(Append=lambda *_args, **_kwargs: object())
+    frame = SimpleNamespace(commands=[], menu_items=[],
+                            Bind=lambda event, handler, item: bindings.append(handler),
+                            execute=lambda _command: None)
+    selected = [True]
+    MainFrame.register(frame, menu, "Events View", "Events", lambda: None,
+                       checked=lambda: selected[0])
+    states = []
+    event = SimpleNamespace(Enable=lambda enabled: states.append(("enabled", enabled)),
+                            Check=lambda checked: states.append(("checked", checked)))
+    bindings[-1](event)
+    selected[0] = False
+    bindings[-1](event)
+    assert states == [("enabled", True), ("checked", True),
+                      ("enabled", True), ("checked", False)]
+
+
+def test_close_refuses_to_discard_unsaved_view():
+    events = []
+    panel = SimpleNamespace(can_leave=lambda: False, shutdown=lambda: events.append("shutdown"))
+    frame = SimpleNamespace(view_panels={"events": panel})
+    event = SimpleNamespace(CanVeto=lambda: True, Veto=lambda: events.append("veto"))
+    MainFrame.on_close(frame, event)
+    assert events == ["veto"]
+
+
+def test_forced_close_waits_to_release_busy_contacts_client():
+    events = []
+    future = Future()
+    assert future.set_running_or_notify_cancel()
+    panel = SimpleNamespace(future=future, shutdown=lambda: events.append("shutdown"))
+    frame = SimpleNamespace(
+        view_panels={"contacts": panel}, calendar_view_store=None,
+        contacts_view_client=SimpleNamespace(close=lambda: events.append("client closed")),
+        tray=None, reminder_scheduler=None,
+        library=SimpleNamespace(close=lambda: events.append("library closed")),
+    )
+    event = SimpleNamespace(CanVeto=lambda: False, Skip=lambda: events.append("skip"))
+    MainFrame.on_close(frame, event)
+    assert events == ["shutdown", "library closed", "skip"]
+    future.set_result(None)
+    assert events[-1] == "client closed"
+
+
+def test_main_window_switches_real_calendar_and_contacts_views(tmp_path, monkeypatch):
+    import time
+
+    from perspective_meetings import icloud_account, icloud_calendar, icloud_contacts_ui
+
+    app = wx.GetApp() or wx.App(False)
+    closed = []
+    client = SimpleNamespace(close=lambda: closed.append(True))
+
+    class Backend:
+        ContactsError = type("ContactsError", (Exception,), {})
+        ContactsConflict = type("ContactsConflict", (ContactsError,), {})
+
+        @staticmethod
+        def discover_books(_client):
+            return []
+
+    panel_type = icloud_contacts_ui.ContactsPanel
+    monkeypatch.setattr(icloud_account, "account_for_window",
+                        lambda _parent: {"email": "person@example.test", "password": "saved"})
+    monkeypatch.setattr(icloud_calendar, "create_client", lambda *_args: client)
+    monkeypatch.setattr(icloud_contacts_ui, "ContactsPanel",
+                        lambda parent, active: panel_type(parent, active, backend=Backend()))
+    frame = MainFrame(Library(":memory:"), tmp_path / "meetings.sqlite3")
+
+    def assert_checked(current):
+        for item, command in frame.menu_items:
+            if command.title in ("Meetings View", "Events View", "iCloud Contacts View"):
+                event = wx.UpdateUIEvent(item.GetId())
+                assert frame.GetEventHandler().ProcessEvent(event)
+                assert event.GetSetChecked()
+                assert event.GetChecked() == (command.title == current)
+
+    try:
+        frame.Show()
+        assert_checked("Meetings View")
+        assert frame.switch_view("events")
+        assert frame.current_view == "events" and frame.view_panels["events"].IsShown()
+        assert not frame.meetings_panel.IsShown()
+        assert_checked("Events View")
+        assert frame.switch_view("contacts")
+        deadline = time.monotonic() + 5
+        while frame.view_panels["contacts"].future is not None and time.monotonic() < deadline:
+            app.Yield()
+            time.sleep(0.01)
+        assert frame.view_panels["contacts"].future is None
+        assert frame.current_view == "contacts" and frame.view_panels["contacts"].IsShown()
+        assert_checked("iCloud Contacts View")
+        assert frame.switch_view("meetings")
+        assert frame.meetings_panel.IsShown()
+    finally:
+        frame.Close()
+        app.ProcessPendingEvents()
+    assert closed == [True]
+
+
+def test_escape_clears_search_without_consuming_other_keys(frame):
+    class Key:
+        def __init__(self, code, modifiers=wx.MOD_NONE):
+            self.code = code
+            self.modifiers = modifiers
+            self.skipped = False
+
+        def GetKeyCode(self):
+            return self.code
+
+        def GetModifiers(self):
+            return self.modifiers
+
+        def Skip(self):
+            self.skipped = True
+
+    frame.search.SetValue("no matching meeting")
+    modified = Key(wx.WXK_ESCAPE, wx.MOD_CONTROL)
+    frame.on_search_key(modified)
+    assert modified.skipped
+    assert frame.search.GetValue() == "no matching meeting"
+    escape = Key(wx.WXK_ESCAPE)
+    frame.on_search_key(escape)
+    assert not escape.skipped
+    assert frame.search.GetValue() == ""
+    assert frame.list.GetCount() == 1
+    empty = Key(wx.WXK_ESCAPE)
+    frame.on_search_key(empty)
+    assert empty.skipped
+
+
+def test_meeting_selection_is_remembered_per_location_and_through_filters(frame):
+    work = frame.library.list_folders()[0]["id"]
+    selected_id = frame.library.add_meeting("Zulu", "https://example.org", work)
+    other = frame.library.add_folder("Other")
+    other_id = frame.library.add_meeting("Other meeting", "https://example.org", other)
+    frame.reload()
+    frame.select_location(work)
+    frame.list.SetSelection(next(i for i, record in enumerate(frame.records)
+                                 if record["id"] == selected_id))
+    frame.list.GetEventHandler().ProcessEvent(
+        wx.CommandEvent(wx.wxEVT_LISTBOX, frame.list.GetId())
+    )
+    frame.select_location(other)
+    assert frame.selected()["id"] == other_id
+    frame.select_location(work)
+    assert frame.selected()["id"] == selected_id
+    frame.search.SetValue("Standup")
+    assert frame.selected()["id"] != selected_id
+    frame.search.SetValue("")
+    assert frame.selected()["id"] == selected_id
+    frame.library.delete_meeting(selected_id)
+    frame.refresh()
+    assert frame.selected()["name"] == "Standup"
+    frame.select_location(other)
+    frame.select_location(work)
+    assert frame.selected()["name"] == "Standup"
 
 
 def test_native_menu_items_have_unique_mnemonics_per_menu(frame):
@@ -101,6 +387,21 @@ def test_update_check_and_releases_page_are_distinct_palette_commands(frame):
         assert update not in palette.filtered
 
 
+def test_support_email_and_public_issue_are_distinct_commands(frame, monkeypatch):
+    from perspective_meetings import support_ui
+
+    opened = []
+    monkeypatch.setattr(support_ui, "open_support", opened.append)
+    support = next(command for command in frame.commands
+                   if command.title == "Get Help from Support")
+    issue = next(command for command in frame.commands
+                 if command.title == "Report a Problem")
+    assert support.shortcut == "Ctrl+Alt+F2"
+    assert support is not issue
+    frame.execute(support)
+    assert opened == [frame]
+
+
 def test_whats_new_is_an_offline_help_command_and_appears_in_palette(frame, monkeypatch):
     command = next(command for command in frame.commands if command.title == "What's New")
     with Palette(frame) as palette:
@@ -119,7 +420,48 @@ def test_whats_new_is_an_offline_help_command_and_appears_in_palette(frame, monk
     frame.execute(command)
     assert shown == [("What's New", WHATS_NEW)]
     assert "not implemented" in shown[0][1]
-    assert "not been verified" in shown[0][1]
+    assert "Automatic synchronization and update installation are not implemented" in shown[0][1]
+
+
+def test_about_credits_partnership_and_links_require_confirmation(frame, monkeypatch):
+    dialogs = []
+    messages = []
+    opened = []
+    answers = iter([wx.NO, wx.YES, wx.YES, wx.OK])
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: messages.append(args) or next(answers))
+    monkeypatch.setattr(wx, "LaunchDefaultBrowser",
+                        lambda url: opened.append(url) or len(opened) == 1)
+
+    def show_modal(dialog):
+        body = next(child for child in dialog.GetChildren() if isinstance(child, wx.TextCtrl))
+        assert not body.IsEditable()
+        assert "Perspective Meetings for Windows 2.0.0" in body.GetValue()
+        assert "partnership with Techopolis" in body.GetValue()
+        assert "Michael Doise" in body.GetValue()
+        assert "Taylor Arndt" in body.GetValue()
+        assert "Michael Babcock" in body.GetValue()
+        assert "Copyright (c) 2026 Community Access and Techopolis" in body.GetValue()
+        assert "MIT License" in body.GetValue()
+        assert "recurring-ical-events and x-wr-timezone" in body.GetValue()
+        assert "GNU LGPL version 3 or later" in body.GetValue()
+        assert "QUILL Tasks" in body.GetValue()
+        assert "not yet implemented" in body.GetValue()
+        buttons = {child.GetLabel(): child for child in dialog.GetChildren()
+                   if isinstance(child, wx.Button)}
+        dialogs.append(set(buttons))
+        for label in ("Open &Techopolis website...", "Open &Techopolis website...",
+                      "Open Perspective &Connect information..."):
+            button = buttons[label]
+            button.GetEventHandler().ProcessEvent(wx.CommandEvent(wx.wxEVT_BUTTON, button.GetId()))
+        return wx.ID_CLOSE
+
+    monkeypatch.setattr(wx.Dialog, "ShowModal", show_modal)
+    frame.about()
+    assert "Open Apple source &repository..." in dialogs[0]
+    assert "Open Perspective &apps..." in dialogs[0]
+    assert "Open &QUILL project..." in dialogs[0]
+    assert opened == ["https://techopolis.app/", "https://www.perspectiveconnect.com/"]
+    assert messages[-1][1] == "Could not open website"
 
 
 def test_details_does_not_join_and_join_is_explicit(frame, monkeypatch):
@@ -177,13 +519,11 @@ def test_join_uses_current_link_not_stale_selection(frame, monkeypatch):
 
 def test_calendar_command_uses_the_local_database_location(frame, monkeypatch):
     calls = []
-    module = ModuleType("perspective_meetings.calendar_ui")
-    module.open_calendar = lambda parent, path: calls.append((parent, path))
-    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setattr(frame, "switch_view", lambda view: calls.append(view))
     frame.database_path = Path("example.sqlite3")
     command = next(command for command in frame.commands if command.title == "Open Calendar")
     frame.execute(command)
-    assert calls == [(frame, Path("example.sqlite3"))]
+    assert calls == ["events"]
 
 
 def test_remote_calendar_commands_are_hidden_in_release(frame, monkeypatch):
@@ -197,24 +537,26 @@ def test_remote_calendar_commands_are_hidden_in_release(frame, monkeypatch):
     assert calls == [(frame, Path("."))]
 
 
-def test_experimental_icloud_command_opens_session(frame, monkeypatch):
+def test_icloud_command_opens_session(frame, monkeypatch):
     calls = []
     module = ModuleType("perspective_meetings.icloud_ui")
     module.open_icloud = lambda parent: calls.append(parent)
     monkeypatch.setitem(sys.modules, module.__name__, module)
     command = next(command for command in frame.commands if command.title == "iCloud Calendar")
+    item = next(item for item, registered in frame.menu_items if registered is command)
+    assert "Experimental" not in item.GetItemLabel()
     frame.execute(command)
     assert calls == [frame]
 
 
 def test_icloud_contacts_menu_opens_independent_session(frame, monkeypatch):
     calls = []
-    module = ModuleType("perspective_meetings.icloud_contacts_ui")
-    module.open_icloud_contacts = lambda parent: calls.append(parent)
-    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setattr(frame, "switch_view", lambda view: calls.append(view))
     command = next(command for command in frame.commands if command.title == "iCloud Contacts")
+    item = next(item for item, registered in frame.menu_items if registered is command)
+    assert "Experimental" not in item.GetItemLabel()
     frame.execute(command)
-    assert calls == [frame]
+    assert calls == ["contacts"]
     assert any("ont" in frame.GetMenuBar().GetMenuLabel(index).casefold()
                for index in range(frame.GetMenuBar().GetMenuCount()))
 
@@ -222,14 +564,16 @@ def test_icloud_contacts_menu_opens_independent_session(frame, monkeypatch):
 @pytest.mark.parametrize("source", ["Local", "iCloud", "Combined"])
 def test_view_menu_opens_requested_calendar_source(frame, monkeypatch, source):
     calls = []
-    module = ModuleType("perspective_meetings.calendar_ui")
-    module.open_calendar = lambda parent, database, **kwargs: calls.append((parent, database, kwargs))
-    monkeypatch.setitem(sys.modules, module.__name__, module)
+    choice = SimpleNamespace(SetStringSelection=lambda value: calls.append(value))
+    panel = SimpleNamespace(source_choice=choice, on_source_choice=lambda _event: calls.append("refresh"))
+    frame.view_panels["events"] = panel
+    monkeypatch.setattr(frame, "switch_view", lambda view: calls.append(view) or True)
     frame.database_path = Path("calendar.sqlite3")
     command = next(command for command in frame.commands
                    if command.title == f"Show {source} Calendar")
     frame.execute(command)
-    assert calls == [(frame, frame.database_path, {"initial_source": source})]
+    assert calls == ["events", source, "refresh"]
+    del frame.view_panels["events"]
 
 
 def test_icloud_meeting_command_prefills_fresh_meeting_without_sending(frame, monkeypatch):
@@ -263,8 +607,8 @@ def test_schedule_selected_meeting_prefills_fresh_title_and_link_without_saving(
     module = ModuleType("perspective_meetings.calendar_ui")
     calls = []
 
-    def open_calendar(parent, database_path, meeting=None):
-        calls.append((parent, database_path, meeting))
+    def open_calendar(parent, database_path, meeting=None, *, quick=False):
+        calls.append((parent, database_path, meeting, quick))
 
     module.open_calendar = open_calendar
     monkeypatch.setitem(sys.modules, module.__name__, module)
@@ -287,6 +631,7 @@ def test_schedule_selected_meeting_prefills_fresh_title_and_link_without_saving(
         frame,
         Path("example.sqlite3"),
         {"name": "Updated title", "url": "https://example.org/current?pwd=private"},
+        True,
     )]
     assert frame.library.list_meetings()[0]["name"] == "Updated title"
 
@@ -585,19 +930,205 @@ def test_nested_folder_navigation_and_parent_choice(frame):
     design = frame.library.add_folder("Design", work)
     frame.library.add_folder("Research", design)
     frame.reload()
-    assert frame.child_folders.GetString(0) == "Work"
+    assert frame.child_folders.GetString(0) == "Work - 1 meeting"
     frame.open_child_folder()
     assert frame.current_key() == work
-    assert frame.child_folders.GetString(0) == "Design"
+    assert frame.child_folders.GetString(0) == "Design - 0 meetings"
     frame.open_child_folder()
     assert frame.current_key() == design
-    assert frame.child_folders.GetString(0) == "Research"
+    assert frame.child_folders.GetString(0) == "Research - 0 meetings"
     frame.parent_folder()
     assert frame.current_key() == work
     folder = next(f for f in frame.folders if f["id"] == work)
     with FolderDialog(frame, folder) as dialog:
         assert work not in dialog.folder_ids
         assert design not in dialog.folder_ids
+
+
+def test_parent_shortcut_and_location_title(frame):
+    work = frame.library.list_folders()[0]["id"]
+    design = frame.library.add_folder("Design", work)
+    frame.reload()
+    frame.select_location(design)
+    assert frame.GetTitle() == "Work / Design - Perspective Meetings"
+
+    command = next(command for command in frame.commands if command.title == "Go Up One Level")
+    item = next(item for item, registered in frame.menu_items if registered is command)
+    shortcut = item.GetAccel()
+    assert shortcut.GetFlags() == wx.ACCEL_ALT
+    assert shortcut.GetKeyCode() == wx.WXK_LEFT
+    frame.GetEventHandler().ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item.GetId()))
+    assert frame.current_key() == work
+    assert frame.GetTitle() == "Work - Perspective Meetings"
+    frame.GetEventHandler().ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item.GetId()))
+    assert frame.current_key() == "root"
+    assert frame.GetTitle() == "Top level - Perspective Meetings"
+
+
+def test_parent_navigation_selects_the_folder_just_left(frame):
+    work = frame.library.list_folders()[0]["id"]
+    frame.library.add_folder("Earlier", work)
+    design = frame.library.add_folder("Later", work)
+    frame.library.add_folder("Earlier", None)
+    frame.reload()
+    frame.select_location(design)
+    frame.parent_folder()
+    assert frame.current_key() == work
+    assert frame.child_folder_ids[frame.child_folders.GetSelection()] == design
+    frame.parent_folder()
+    assert frame.current_key() == "root"
+    assert frame.child_folder_ids[frame.child_folders.GetSelection()] == work
+
+
+@pytest.mark.parametrize(
+    ("title", "control", "key"),
+    [("Focus Subfolders", "child_folders", "1"), ("Focus Meetings", "list", "2"),
+     ("Focus Search", "search", "E")],
+)
+def test_list_focus_shortcuts_use_the_registered_commands(frame, monkeypatch, title, control, key):
+    target = getattr(frame, control)
+    focused = []
+    monkeypatch.setattr(target, "SetFocus", lambda: focused.append(True))
+    command = next(command for command in frame.commands if command.title == title)
+    item = next(item for item, registered in frame.menu_items if registered is command)
+    shortcut = item.GetAccel()
+    assert shortcut.GetFlags() == wx.ACCEL_CTRL
+    assert shortcut.GetKeyCode() == ord(key)
+    frame.GetEventHandler().ProcessEvent(wx.CommandEvent(wx.wxEVT_MENU, item.GetId()))
+    assert focused == [True]
+
+
+def test_edit_meeting_uses_the_new_shortcut(frame):
+    command = next(command for command in frame.commands if command.title == "Edit Meeting")
+    item = next(item for item, registered in frame.menu_items if registered is command)
+    shortcut = item.GetAccel()
+    assert shortcut.GetFlags() == wx.ACCEL_CTRL | wx.ACCEL_SHIFT
+    assert shortcut.GetKeyCode() == ord("M")
+
+
+def test_folder_navigation_announces_current_location_and_counts(frame, monkeypatch):
+    work = frame.library.list_folders()[0]["id"]
+    nested = frame.library.add_folder("Research & Design", work)
+    frame.reload()
+    callbacks = []
+    notifications = []
+    monkeypatch.setattr(wx, "CallAfter", lambda func, *args: callbacks.append((func, args)))
+    monkeypatch.setattr(frame, "IsShownOnScreen", lambda: True)
+    monkeypatch.setattr(wx.Accessible, "NotifyEvent", lambda *args: notifications.append(args))
+
+    frame.select_location(work)
+    assert frame.location_summary.GetLabel() == "Work: 1 meeting, 1 subfolder"
+    frame.select_location(nested)
+    assert frame.location_summary.GetLabelText() == "Work / Research & Design: 0 meetings, 0 subfolders"
+    for callback, args in callbacks:
+        callback(*args)
+    assert notifications == [
+        (wx.ACC_EVENT_SYSTEM_ALERT, frame.location_summary, wx.OBJID_CLIENT, wx.ACC_SELF)
+    ]
+
+
+def test_single_tray_click_restores_window(monkeypatch):
+    import wx.adv
+    from perspective_meetings.tray import AppTray
+
+    app = wx.GetApp() or wx.App(False)
+    restored = []
+    frame = type("Frame", (), {"restore_from_tray": lambda self: restored.append(True)})()
+    monkeypatch.setattr(wx.adv.TaskBarIcon, "SetIcon", lambda *_args: True)
+    tray = AppTray(frame)
+    try:
+        event = wx.adv.TaskBarIconEvent(wx.adv.EVT_TASKBAR_LEFT_UP.typeId, tray)
+        assert tray.ProcessEvent(event)
+        assert restored == [True]
+    finally:
+        tray.Destroy()
+        app.ProcessPendingEvents()
+
+
+def test_new_folder_has_explorer_shortcut(monkeypatch):
+    app = wx.GetApp() or wx.App(False)
+    accelerators = []
+    add_accel = wx.MenuItem.AddExtraAccel
+
+    def capture(item, entry):
+        accelerators.append((item.GetItemLabel(), entry.GetFlags(), entry.GetKeyCode()))
+        add_accel(item, entry)
+
+    monkeypatch.setattr(wx.MenuItem, "AddExtraAccel", capture)
+    window = MainFrame(Library(":memory:"))
+    try:
+        assert any(label.startswith("New &Folder\t") and flags == wx.ACCEL_CTRL | wx.ACCEL_SHIFT
+                   and key == ord("N") for label, flags, key in accelerators)
+    finally:
+        window.Close()
+        app.ProcessPendingEvents()
+
+
+def test_subfolder_counts_are_direct_active_and_not_filtered_by_search(frame):
+    work = frame.library.list_folders()[0]["id"]
+    nested = frame.library.add_folder("Nested", work)
+    deleted = frame.library.add_meeting("Deleted", "https://example.org", work)
+    frame.library.add_meeting("Another", "https://example.org", work)
+    frame.library.add_meeting("Nested meeting", "https://example.org", nested)
+    frame.library.delete_meeting(deleted)
+    frame.reload()
+    assert frame.child_folders.GetString(0) == "Work - 2 meetings"
+    frame.search.SetValue("no matching meeting")
+    assert frame.child_folders.GetString(0) == "Work - 2 meetings"
+    frame.select_location(work)
+    assert frame.child_folders.GetString(0) == "Nested - 1 meeting"
+    frame.library.delete_meeting(next(
+        meeting["id"] for meeting in frame.library.list_meetings()
+        if meeting["name"] == "Nested meeting"
+    ))
+    frame.refresh()
+    assert frame.child_folders.GetString(0) == "Nested - 0 meetings"
+
+
+@pytest.mark.parametrize("location", ["all", "root", "trash", "folder"])
+def test_new_folder_selects_new_sibling_without_opening_it(frame, monkeypatch, location):
+    work = frame.library.list_folders()[0]["id"]
+    frame.select_location(work if location == "folder" else location)
+    names = iter(["First", "Second"])
+
+    def show_folder(dialog):
+        dialog.SetValue(next(names))
+        return wx.ID_OK
+
+    monkeypatch.setattr(wx.TextEntryDialog, "ShowModal", show_folder)
+    command = next(command for command in frame.commands if command.title == "New Folder")
+    item = next(item for item, registered in frame.menu_items if registered is command)
+    shortcut = item.GetAccel()
+    assert shortcut.GetFlags() == wx.ACCEL_CTRL | wx.ACCEL_SHIFT
+    assert shortcut.GetKeyCode() == ord("E")
+
+    for name in ("First", "Second"):
+        frame.new_folder()
+        assert frame.current_key() == (work if location == "folder"
+                                       else "root" if location == "trash" else location)
+        index = frame.child_folders.GetSelection()
+        assert frame.child_folders.GetString(index) == f"{name} - 0 meetings"
+        selected_id = frame.child_folder_ids[index]
+        folder = next(folder for folder in frame.folders if folder["id"] == selected_id)
+        assert folder["parent_id"] == (work if location == "folder" else None)
+
+
+@pytest.mark.parametrize("key", [wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER])
+def test_meeting_enter_ignores_empty_list_and_opens_selected(frame, monkeypatch, key):
+    messages = []
+    monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: messages.append(args))
+    frame.search.SetValue("no matching meeting")
+    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    event.SetKeyCode(key)
+    frame.list.GetEventHandler().ProcessEvent(event)
+    assert messages == []
+
+    frame.search.SetValue("")
+    event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    event.SetKeyCode(key)
+    frame.list.GetEventHandler().ProcessEvent(event)
+    assert len(messages) == 1
+    assert messages[0][1] == "Meeting Details"
 
 
 def test_folder_editor_preserves_input_when_save_fails(frame, monkeypatch):
@@ -638,11 +1169,11 @@ def test_deleting_selected_subfolder_promotes_children_and_keeps_parent_view(fra
     monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: wx.YES)
     frame.delete_child_folder()
     assert frame.current_key() == work
-    assert frame.child_folders.GetString(0) == "Research"
+    assert frame.child_folders.GetString(0) == "Research - 0 meetings"
     assert next(item for item in frame.folders if item["id"] == research)["parent_id"] == work
 
 
-def test_tray_preferences_are_opt_in_and_explicit_exit_quits(tmp_path, monkeypatch):
+def test_minimize_to_tray_is_opt_in_and_close_quits(tmp_path, monkeypatch):
     app = wx.GetApp() or wx.App(False)
     destroyed = []
     module = ModuleType("perspective_meetings.tray")
@@ -659,37 +1190,145 @@ def test_tray_preferences_are_opt_in_and_explicit_exit_quits(tmp_path, monkeypat
     frame = MainFrame(Library(":memory:"), tmp_path / "meetings.sqlite3")
     try:
         assert frame.tray is None
-        preferences = Preferences(tray_enabled=True, close_to_tray=True)
-        frame.apply_preferences(preferences)
+        preferences = Preferences(minimize_to_tray=True)
+        with PreferencesDialog(frame) as dialog:
+            assert not dialog.minimize_to_tray.GetValue()
+
+            def save():
+                dialog.minimize_to_tray.SetValue(True)
+                dialog.on_save(None)
+
+            wx.CallAfter(save)
+            assert dialog.ShowModal() == wx.ID_OK
+        assert frame.preferences == preferences
         assert load_preferences(tmp_path / "preferences.json") == preferences
 
-        class CloseEvent:
-            vetoed = False
+        class MinimizeEvent:
+            skipped = False
 
-            def CanVeto(self):
+            def IsIconized(self):
                 return True
 
-            def GetEventType(self):
-                return wx.wxEVT_CLOSE_WINDOW
-
-            def GetLoggingOff(self):
-                raise AssertionError("GetLoggingOff is not valid for a normal close")
-
-            def Veto(self):
-                self.vetoed = True
-
             def Skip(self):
-                raise AssertionError("close-to-tray must not exit")
+                self.skipped = True
 
-        event = CloseEvent()
-        frame.on_close(event)
-        assert event.vetoed
+        hidden = []
+        monkeypatch.setattr(frame, "Hide", lambda: hidden.append(True))
+        event = MinimizeEvent()
+        frame.on_iconize(event)
+        assert hidden == [True]
+        assert event.skipped
         assert not destroyed
         assert frame.library.list_meetings() == []
     finally:
-        frame.exit_app()
+        frame.Close()
         app.ProcessPendingEvents()
     assert destroyed == [True]
+
+
+def test_reminder_preferences_are_accessible_editable_and_validated(tmp_path, monkeypatch):
+    app = wx.GetApp() or wx.App(False)
+    frame = MainFrame(Library(":memory:"), tmp_path / "meetings.sqlite3")
+    messages = []
+    monkeypatch.setattr(wx, "MessageBox", lambda message, *_args: messages.append(message))
+    try:
+        with PreferencesDialog(frame) as dialog:
+            assert dialog.reminder_mode.GetSelection() == dialog.reminder_mode_keys.index("both")
+            assert dialog.reminder_scope.GetSelection() == dialog.reminder_scope_keys.index("all")
+            assert dialog.reminder_notice_minutes.GetValue() == "15"
+            assert dialog.reminder_snooze_minutes.GetValue() == "5"
+            assert not dialog.icloud_reminders_enabled.GetValue()
+
+            results = []
+            monkeypatch.setattr(dialog, "EndModal", results.append)
+            dialog.reminder_notice_minutes.SetValue("15, 15")
+            dialog.on_save(None)
+            assert "duplicates" in messages[-1] and not results
+
+            dialog.reminder_notice_minutes.SetValue("525601")
+            dialog.on_save(None)
+            assert "1 to 525600" in messages[-1] and not results
+
+            dialog.reminder_notice_minutes.SetValue("15")
+            dialog.reminder_snooze_minutes.SetValue("1441")
+            dialog.on_save(None)
+            assert "1 to 1440" in messages[-1] and not results
+
+            dialog.reminder_mode.SetSelection(dialog.reminder_mode_keys.index("windows"))
+            dialog.reminder_scope.SetSelection(dialog.reminder_scope_keys.index("selected"))
+            dialog.reminder_notice_minutes.SetValue("30, 10")
+            dialog.reminder_snooze_minutes.SetValue("7")
+            dialog.icloud_reminders_enabled.SetValue(True)
+            dialog.on_save(None)
+            assert results == [wx.ID_OK]
+
+        preferences = load_preferences(tmp_path / "preferences.json")
+        assert preferences.reminder_mode == "windows"
+        assert preferences.reminder_scope == "selected"
+        assert preferences.reminder_lead_minutes == (30, 10)
+        assert preferences.reminder_snooze_minutes == 7
+        assert preferences.icloud_reminders_enabled
+    finally:
+        frame.Close()
+        app.ProcessPendingEvents()
+
+
+def test_preferences_scroll_to_keyboard_focus_with_fixed_buttons(frame, monkeypatch, tmp_path):
+    from perspective_meetings import context_help
+
+    app = wx.GetApp()
+    frame.preferences_path = tmp_path / "preferences.json"
+    help_requests = []
+    monkeypatch.setattr(
+        context_help, "show_context_help",
+        lambda window: help_requests.append(context_help.context_help_for(window)),
+    )
+    monkeypatch.setattr(wx, "MessageBox", lambda *_args: wx.OK)
+    with PreferencesDialog(frame) as dialog:
+        dialog.SetSize(dialog.FromDIP((560, 340)))
+        dialog.Show()
+        app.Yield()
+        assert "iCloud calendar event reminders" in dialog.icloud_reminders_enabled.GetLabel()
+        assert "Apple Reminders tasks" in context_help.context_help_for(
+            dialog, dialog.icloud_reminders_enabled
+        )
+        assert dialog.fields.GetVirtualSize().height > dialog.fields.GetClientSize().height
+        dialog.icloud_account_button.SetFocus()
+        app.Yield()
+        assert dialog.fields.GetViewStart()[1] > 0
+        focused_rect = dialog.icloud_account_button.GetScreenRect()
+        assert dialog.fields.GetScreenRect().Contains(focused_rect)
+
+        event = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+        event.SetKeyCode(wx.WXK_F1)
+        dialog.GetEventHandler().ProcessEvent(event)
+        assert help_requests
+        assert "app-specific password" in help_requests[-1]
+
+        dialog.icloud_account_button.Navigate()
+        app.Yield()
+        assert wx.Window.FindFocus() == dialog.reset_confirmations
+        dialog.reset_confirmations.Navigate()
+        app.Yield()
+        assert wx.Window.FindFocus() == dialog.FindWindow(wx.ID_OK)
+        dialog.FindWindow(wx.ID_OK).Navigate()
+        app.Yield()
+        assert wx.Window.FindFocus() == dialog.FindWindow(wx.ID_CANCEL)
+
+        dialog.reminder_notice_minutes.SetValue("0")
+        dialog.on_save(None)
+        app.Yield()
+        assert wx.Window.FindFocus() == dialog.reminder_notice_minutes
+        assert dialog.fields.GetScreenRect().Contains(
+            dialog.reminder_notice_minutes.GetScreenRect()
+        )
+        for identifier in (wx.ID_OK, wx.ID_CANCEL):
+            button = dialog.FindWindow(identifier)
+            assert button.GetParent() == dialog
+            button.SetFocus()
+            app.Yield()
+            assert wx.Window.FindFocus() == button
+            assert dialog.GetScreenRect().Contains(button.GetScreenRect())
 
 
 def test_startup_registration_failure_keeps_preferences_unchanged(tmp_path, monkeypatch):
@@ -801,7 +1440,7 @@ def test_notification_test_requires_confirmation_and_reports_failure(frame, monk
     assert len(requests) == 1
 
 
-def test_due_reminder_notification_is_opt_in_and_contains_no_event_details(
+def test_default_reminder_notification_contains_no_event_details(
     frame, monkeypatch
 ):
     import wx.adv
@@ -817,13 +1456,13 @@ def test_due_reminder_notification_is_opt_in_and_contains_no_event_details(
 
     monkeypatch.setattr(wx.adv, "NotificationMessage", Notification)
     frame.notify_due_reminder()
-    assert requests == []
+    assert len(requests) == 1
 
-    frame.preferences = Preferences(reminder_notifications=True)
+    frame.preferences = Preferences(reminder_mode="window")
     frame.notify_due_reminder()
     assert requests == [(
         "Perspective Meetings",
-        "A local reminder is due. Open Perspective Meetings to review it.",
+        "A reminder is due. Open Perspective Meetings to review it.",
         frame,
     )]
     assert "Standup" not in requests[0][1]
@@ -842,19 +1481,18 @@ def test_failed_reminder_notification_is_explicit_and_nonfatal(frame, monkeypatc
 
     monkeypatch.setattr(wx.adv, "NotificationMessage", Notification)
     frame.preferences = Preferences(reminder_notifications=True)
-    with pytest.raises(OSError, match="in-app reminder is still available"):
+    with pytest.raises(OSError, match="could not be requested"):
         frame.notify_due_reminder()
 
 
 def test_reminder_scheduler_starts_and_stops_with_frame(tmp_path, monkeypatch):
     app = wx.GetApp() or wx.App(False)
     calls = []
-    module = ModuleType("perspective_meetings.reminder_ui")
+    module = ModuleType("perspective_meetings.reminder_coordinator")
 
     class Scheduler:
-        def __init__(self, parent, database_path, *, on_due=None):
-            self.on_due = on_due
-            calls.append(("created", parent, database_path, on_due))
+        def __init__(self, parent, database_path):
+            calls.append(("created", parent, database_path))
 
         def start(self):
             calls.append(("started",))
@@ -862,17 +1500,24 @@ def test_reminder_scheduler_starts_and_stops_with_frame(tmp_path, monkeypatch):
         def stop(self):
             calls.append(("stopped",))
 
-    module.ReminderScheduler = Scheduler
+        def preferences_changed(self):
+            calls.append(("changed",))
+
+        def show_current(self):
+            calls.append(("shown",))
+
+    module.ReminderCoordinator = Scheduler
     monkeypatch.setitem(sys.modules, module.__name__, module)
     database_path = tmp_path / "meetings.sqlite3"
     window = MainFrame(Library(":memory:"), database_path)
     window.start_reminders()
-    assert calls[:2] == [("created", window, database_path, None), ("started",)]
-    assert window.reminder_scheduler.on_due is None
+    assert calls[:2] == [("created", window, database_path), ("started",)]
+    window.apply_preferences(Preferences(reminder_mode="window"))
     window.apply_preferences(Preferences(reminder_notifications=True))
-    assert window.reminder_scheduler.on_due == window.notify_due_reminder
     window.apply_preferences(Preferences())
-    assert window.reminder_scheduler.on_due is None
+    assert calls.count(("changed",)) == 3
+    window.view_due_reminders()
+    assert calls[-1] == ("shown",)
     window.exit_app()
     app.ProcessPendingEvents()
     assert calls[-1] == ("stopped",)

@@ -9,6 +9,10 @@
 #endif
 
 [Setup]
+#ifdef Sign
+SignTool=quilltrusted
+SignedUninstaller=yes
+#endif
 AppId={{BCB09648-4E72-4267-85E8-06BCE475AB6C}
 AppName=Perspective Meetings
 AppVersion={#AppVersion}
@@ -18,7 +22,11 @@ DefaultGroupName=Perspective Meetings
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
+#ifdef Sign
+OutputBaseFilename=Perspective-Meetings-{#AppVersion}-setup
+#else
 OutputBaseFilename=Perspective-Meetings-{#AppVersion}-setup-UNSIGNED
+#endif
 LicenseFile={#AppSource}\licenses\Perspective-Meetings-MIT.txt
 Compression=lzma2
 SolidCompression=yes

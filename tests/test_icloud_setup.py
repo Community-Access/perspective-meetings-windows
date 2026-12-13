@@ -16,7 +16,7 @@ def test_icloud_setup_opens_only_the_apple_account_site(monkeypatch):
     dialog = ICloudSetupDialog(None)
     try:
         assert not dialog.instructions.IsEditable()
-        assert "experimental" in dialog.instructions.GetValue()
+        assert "not been fully verified" in dialog.instructions.GetValue()
         assert "not your main" in dialog.instructions.GetValue()
         assert "official Apple Account" in context_help.context_help_for(dialog, dialog.apple_button)
         dialog.on_open_account(None)

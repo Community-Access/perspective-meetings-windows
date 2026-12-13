@@ -4,9 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "perspective-meetings-windows"
-version = "0.1.0"
+version = "2.0.0"
 description = "A local-first Windows meeting link library"
 requires-python = ">=3.10"
+license = {file = "LICENSE"}
 dependencies = ["wxPython>=4.2", "tzdata>=2024.1; sys_platform == 'win32'"]
 
 [project.optional-dependencies]

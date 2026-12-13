@@ -68,8 +68,9 @@ class EventExportDialog(wx.Dialog):
             f"End (UTC): {end_text}\n\nThe file contains the full meeting link, which "
             "may include a passcode. It is not encrypted. No invitations will be sent."
         )
-        if wx.MessageBox(preview, "Confirm Calendar Export",
-                         wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) != wx.YES:
+        from .confirmations import confirm
+
+        if not confirm(self, "export-calendar-event", preview, "Confirm Calendar Export"):
             log_event("ics_export", status="cancelled")
             return
         with wx.FileDialog(

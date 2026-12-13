@@ -1,7 +1,6 @@
 import json
 
 import pytest
-
 from perspective_meetings.settings import (
     Preferences,
     load_preferences,
@@ -11,8 +10,14 @@ from perspective_meetings.settings import (
 
 def test_preferences_default_and_persist_without_enabling_tray_implicitly(tmp_path):
     path = tmp_path / "preferences.json"
-    assert load_preferences(path) == Preferences()
-    saved = Preferences(tray_enabled=True, close_to_tray=True)
+    defaults = Preferences()
+    assert defaults.reminder_mode == "both"
+    assert defaults.reminder_scope == "all"
+    assert defaults.reminder_lead_minutes == (15,)
+    assert defaults.reminder_snooze_minutes == 5
+    assert not defaults.icloud_reminders_enabled
+    assert load_preferences(path) == defaults
+    saved = Preferences(minimize_to_tray=True)
     save_preferences(path, saved)
     assert load_preferences(path) == saved
 
@@ -27,18 +32,46 @@ def test_legacy_preferences_upgrade_with_new_opt_ins_disabled(tmp_path):
     path.write_text(json.dumps(legacy), encoding="utf-8")
 
     preferences = load_preferences(path)
-    assert preferences == Preferences(tray_enabled=True, close_to_tray=True)
+    assert preferences == Preferences(reminder_mode="window", reminder_scope="selected")
     assert json.loads(path.read_text(encoding="utf-8")) == legacy
 
     save_preferences(path, preferences)
     upgraded = json.loads(path.read_text(encoding="utf-8"))
     assert upgraded == {
-        **legacy,
+        "minimize_to_tray": False,
         "start_at_sign_in": False,
-        "reminder_notifications": False,
+        "reminder_mode": "window",
+        "reminder_scope": "selected",
+        "reminder_lead_minutes": [15],
+        "reminder_snooze_minutes": 5,
+        "icloud_reminders_enabled": False,
         "date_format": "windows",
+        "auto_paste_clipboard_links": False,
     }
     assert load_preferences(path) == preferences
+
+
+def test_legacy_minimize_to_tray_is_preserved(tmp_path):
+    path = tmp_path / "preferences.json"
+    path.write_text(json.dumps({
+        "tray_enabled": True, "close_to_tray": False, "minimize_to_tray": True,
+    }), encoding="utf-8")
+    assert load_preferences(path).minimize_to_tray
+
+
+def test_clipboard_auto_paste_preference_migrates_and_persists(tmp_path):
+    path = tmp_path / "preferences.json"
+    original = {
+        "tray_enabled": False, "close_to_tray": False, "minimize_to_tray": False,
+        "start_at_sign_in": False, "reminder_notifications": False, "date_format": "windows",
+    }
+    path.write_text(json.dumps(original), encoding="utf-8")
+    assert not load_preferences(path).auto_paste_clipboard_links
+    assert json.loads(path.read_text(encoding="utf-8")) == original
+    save_preferences(path, Preferences(auto_paste_clipboard_links=True))
+    assert load_preferences(path).auto_paste_clipboard_links
+    with pytest.raises(ValueError):
+        Preferences(auto_paste_clipboard_links="yes")
 
 
 def test_startup_preferences_gain_opt_in_notifications_default(tmp_path):
@@ -49,7 +82,104 @@ def test_startup_preferences_gain_opt_in_notifications_default(tmp_path):
         "minimize_to_tray": False,
         "start_at_sign_in": True,
     }), encoding="utf-8")
-    assert load_preferences(path) == Preferences(start_at_sign_in=True)
+    preferences = load_preferences(path)
+    assert preferences.start_at_sign_in
+    assert preferences.reminder_mode == "window"
+    assert preferences.reminder_scope == "selected"
+    assert not preferences.reminder_notifications
+
+
+@pytest.mark.parametrize(
+    ("legacy_value", "expected_mode"),
+    [(False, "window"), (True, "both")],
+)
+def test_legacy_notification_preference_preserves_reminder_behavior(
+    tmp_path, legacy_value, expected_mode
+):
+    path = tmp_path / "preferences.json"
+    path.write_text(json.dumps({
+        "tray_enabled": False,
+        "close_to_tray": False,
+        "minimize_to_tray": False,
+        "start_at_sign_in": False,
+        "reminder_notifications": legacy_value,
+        "date_format": "windows",
+        "auto_paste_clipboard_links": False,
+    }), encoding="utf-8")
+
+    preferences = load_preferences(path)
+
+    assert preferences.reminder_mode == expected_mode
+    assert preferences.reminder_scope == "selected"
+    assert preferences.reminder_notifications is legacy_value
+    assert not preferences.icloud_reminders_enabled
+
+
+@pytest.mark.parametrize("extra_keys", [
+    {},
+    {"start_at_sign_in": False},
+    {"start_at_sign_in": False, "reminder_notifications": True},
+    {"start_at_sign_in": False, "reminder_notifications": True, "date_format": "windows"},
+    {"start_at_sign_in": False, "reminder_notifications": True, "date_format": "windows",
+     "auto_paste_clipboard_links": False},
+])
+def test_all_legacy_schemas_keep_explicit_reminders_only(tmp_path, extra_keys):
+    path = tmp_path / "preferences.json"
+    original = {
+        "tray_enabled": False, "close_to_tray": False, "minimize_to_tray": False,
+        **extra_keys,
+    }
+    path.write_text(json.dumps(original), encoding="utf-8")
+    migrated = load_preferences(path)
+    assert migrated.reminder_scope == "selected"
+    assert json.loads(path.read_text(encoding="utf-8")) == original
+    save_preferences(path, migrated)
+    assert load_preferences(path).reminder_scope == "selected"
+
+
+def test_reminder_preferences_round_trip_and_validate(tmp_path):
+    path = tmp_path / "preferences.json"
+    preferences = Preferences(
+        reminder_mode="windows",
+        reminder_scope="selected",
+        reminder_lead_minutes=(30, 10, 5),
+        reminder_snooze_minutes=7,
+        icloud_reminders_enabled=True,
+    )
+    save_preferences(path, preferences)
+    assert load_preferences(path) == preferences
+    assert preferences.reminder_notifications
+    assert json.loads(path.read_text(encoding="utf-8"))["reminder_lead_minutes"] == [30, 10, 5]
+
+    for values in (
+        {"reminder_mode": "popup"},
+        {"reminder_scope": "some"},
+        {"reminder_lead_minutes": ()},
+        {"reminder_lead_minutes": (5, 5)},
+        {"reminder_lead_minutes": (0,)},
+        {"reminder_lead_minutes": (525601,)},
+        {"reminder_snooze_minutes": 0},
+        {"reminder_snooze_minutes": 1441},
+        {"icloud_reminders_enabled": "yes"},
+    ):
+        with pytest.raises(ValueError):
+            Preferences(**values)
+
+    assert Preferences(
+        reminder_lead_minutes=(525600,), reminder_snooze_minutes=1440
+    ).reminder_lead_minutes == (525600,)
+
+
+def test_legacy_reminder_notifications_constructor_remains_compatible():
+    window_only = Preferences(reminder_notifications=False)
+    both = Preferences(reminder_notifications=True)
+
+    assert window_only.reminder_mode == "window"
+    assert window_only.reminder_scope == "selected"
+    assert not window_only.reminder_notifications
+    assert both.reminder_mode == "both"
+    assert both.reminder_scope == "selected"
+    assert both.reminder_notifications
 
 
 def test_invalid_preferences_are_reported_without_replacing_file(tmp_path):
@@ -60,8 +190,11 @@ def test_invalid_preferences_are_reported_without_replacing_file(tmp_path):
     with pytest.raises(ValueError, match="invalid"):
         load_preferences(path)
     assert path.read_text(encoding="utf-8") == original
-    with pytest.raises(ValueError, match="Enable the tray"):
-        Preferences(close_to_tray=True)
+    path.write_text(json.dumps({
+        "tray_enabled": False, "close_to_tray": True, "minimize_to_tray": False,
+    }), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid"):
+        load_preferences(path)
 
 
 def test_unknown_preference_key_is_not_migrated_or_overwritten(tmp_path):
@@ -85,7 +218,7 @@ def test_preferences_write_failure_preserves_existing_file(tmp_path, monkeypatch
     monkeypatch.setattr("perspective_meetings.settings.os.replace",
                         lambda *_args: (_ for _ in ()).throw(OSError("injected")))
     with pytest.raises(OSError):
-        save_preferences(path, Preferences(tray_enabled=True))
+        save_preferences(path, Preferences(minimize_to_tray=True))
     assert load_preferences(path) == original
     assert sorted(item.name for item in tmp_path.iterdir()) == ["preferences.json"]
 

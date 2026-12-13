@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased — Windows 0.1.0 prototype
+The Windows companion is developed in partnership with Techopolis, whose
+original work and innovation made it possible. See the
+[partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis).
+
+## Windows 2.0.0
 
 ### Added
 
@@ -11,10 +15,8 @@
 - Local daily agenda with event creation, editing and deletion.
 - Perspective Meetings version 1 JSON import and export, including duplicate
   ID handling, transactional import and a synthetic iPhone test export.
-- Unencrypted meeting-library backup to a new SQLite file.
 - `run.bat` source launcher with dependency checks.
-- User guide, release notes, what's new and a workspace status log.
-- Meeting-library and calendar backup restore, with separate calendar backups.
+- User guide, release notes and what's new.
 - Import preview, optional tray behavior and test notification.
 - Calendar day/week/month/agenda views and in-app reminders.
 - Calendar date focus shortcut, selectable day/week/month/year jumps, and
@@ -25,6 +27,24 @@
 - Offline detection of common meeting providers and an explicit clipboard
   paste offer when returning to an in-progress new meeting.
 - Official Perspective Meetings window and tray icon.
+- Folder meeting counts, return-to-parent selection, search focus and clear
+  shortcuts, and session-only per-location meeting selection.
+- Optional automatic clipboard pasting into an empty new-meeting link field.
+- iCloud Calendar access, calendar creation and supported event editing,
+  plus supported iCloud Contacts editing and optional, confirmed invitations.
+- Configurable default iCloud calendar and time zone, manual calendar and event
+  refresh, and timed-event duration presets with a custom end time.
+- Configurable calendar and contact columns and their order.
+- Configurable reminder delivery, notice times and snooze, including a modeless
+  Join-enabled window and optional background iCloud calendar event reminders.
+- Individually rememberable eligible non-destructive confirmations, with a
+  Preferences action to restore prompts; destructive and invitation prompts
+  remain explicit.
+- Selective, unencrypted ZIP backups of the meeting library, local calendar
+  events and reminders, iCloud events, and iCloud contacts. Event ranges are
+  inclusive; combined restore replaces selected local data only and never
+  restores iCloud data.
+- Techopolis partnership attribution and the 2.0 release version target.
 
 ### Planned, not implemented
 
@@ -36,5 +56,5 @@
 ### Limitations
 
 This is not a signed release. Reminders require the app running and the device
-awake. Outlook real-account testing is outstanding. Cross-device,
-screen-reader and release acceptance testing is also outstanding.
+awake. This changelog does not report test results or constitute release
+acceptance.

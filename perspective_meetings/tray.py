@@ -14,7 +14,7 @@ class AppTray(wx.adv.TaskBarIcon):
         if not icon.IsOk() or not self.SetIcon(icon, "Perspective Meetings"):
             self.Destroy()
             raise OSError("The Windows notification-area icon could not be created.")
-        self.Bind(wx.adv.EVT_TASKBAR_LEFT_DCLICK, self.on_open)
+        self.Bind(wx.adv.EVT_TASKBAR_LEFT_UP, self.on_open)
 
     def on_open(self, _event):
         self.frame.restore_from_tray()

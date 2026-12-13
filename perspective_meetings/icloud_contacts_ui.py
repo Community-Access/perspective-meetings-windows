@@ -11,7 +11,10 @@ import os
 import tempfile
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 from typing import Any
 
 import wx
@@ -24,11 +27,39 @@ from .context_help import bind_context_help
 EDITABLE_KINDS = frozenset({
     "display name", "note", "email", "phone", "family name", "given name",
     "additional names", "name prefix", "name suffix", "organization",
-    "organization unit",
+    "organization unit", "job title", "role", "nickname", "birthday",
+    "phonetic given name", "phonetic family name", "related name", "url",
+    "address po box", "address extended", "address street", "address city",
+    "address region", "address postal code", "address country",
 })
-LABEL_KINDS = frozenset({"email", "phone"})
-REQUIRED_KINDS = frozenset({"display name", "email", "phone"})
-MULTILINE_KINDS = frozenset({"note"})
+ADDRESS_KINDS = frozenset(kind for kind in EDITABLE_KINDS if kind.startswith("address "))
+NAME_KINDS = frozenset({"family name", "given name", "additional names",
+                        "name prefix", "name suffix"})
+LABEL_KINDS = frozenset({"email", "phone", "url", "related name"}) | ADDRESS_KINDS
+REQUIRED_KINDS = frozenset({"display name", "email", "phone", "url", "related name", "job title",
+                            "role", "nickname", "birthday", "phonetic given name",
+                            "phonetic family name"})
+FIELD_TYPES = {name.casefold(): name for name in (
+    "Display name", "Family name", "Given name", "Additional names", "Name prefix",
+    "Name suffix", "Phonetic given name", "Phonetic family name", "Nickname",
+    "Organization", "Organization unit", "Job title", "Role", "Email", "Phone", "URL",
+    "Address PO box", "Address extended", "Address street", "Address city",
+    "Address region", "Address postal code", "Address country", "Related name",
+    "Birthday", "Note", "Other (read only)",
+)}
+OTHER_KIND = "other (read only)"
+ENTRY_KINDS = ("Name", "Organization", "Note", "Job title", "Role", "Nickname",
+               "Birthday", "Phonetic given name", "Phonetic family name",
+               "Email", "Phone", "Address", "URL", "Related name")
+LABELED_ENTRIES = frozenset({"Email", "Phone", "Address", "URL", "Related name"})
+STANDARD_LABELS = ("Home", "Work", "School", "Mobile", "iPhone", "Main", "Other",
+                   "Spouse", "Partner", "Father",
+                   "Mother", "Parent", "Brother", "Sister", "Child", "Friend",
+                   "Assistant", "Manager")
+ENTRY_COMPONENTS = {
+    "Name": ("Family name", "Given name", "Additional names", "Name prefix", "Name suffix"),
+    "Address": ("PO box", "Extended", "Street", "City", "Region", "Postal code", "Country"),
+}
 EMAIL_KIND = "email"
 _PREVIEW_LIMIT = 200
 COLUMNS = {"name": "Name", "emails": "Email addresses", "email_count": "Email count"}
@@ -66,8 +97,35 @@ def _read_preferences(path: Path | None) -> tuple[dict, str]:
                 or data["sort"] not in COLUMNS
                 or type(data["descending"]) is not bool):
             raise ValueError("Invalid view settings")
+        hidden = data.get("hidden_columns")
+        if hidden is not None and (
+                not isinstance(hidden, list)
+                or any(not isinstance(key, str) or key not in COLUMNS for key in hidden)
+                or len(set(hidden)) != len(hidden) or set(hidden) & set(columns)):
+            raise ValueError("Invalid hidden columns")
         # Never retain arbitrary keys from disk.
-        return {key: data[key] for key in defaults}, "View settings loaded from the app data folder."
+        preferences = {key: data[key] for key in defaults}
+        if hidden is not None:
+            preferences["hidden_columns"] = hidden
+        field_types = data.get("field_types")
+        hidden_types = data.get("hidden_field_types")
+        for value in (field_types, hidden_types):
+            if value is not None and (
+                    not isinstance(value, list)
+                    or any(not isinstance(key, str) or key not in FIELD_TYPES for key in value)
+                    or len(set(value)) != len(value)):
+                raise ValueError("Invalid field layout")
+        if field_types is not None and not field_types:
+            raise ValueError("Invalid field layout")
+        if field_types is None and hidden_types is not None:
+            raise ValueError("Invalid field layout")
+        if field_types is not None and hidden_types is not None and set(field_types) & set(hidden_types):
+            raise ValueError("Invalid field layout")
+        if field_types is not None:
+            preferences["field_types"] = field_types
+        if hidden_types is not None:
+            preferences["hidden_field_types"] = hidden_types
+        return preferences, "View settings loaded from the app data folder."
     except (OSError, ValueError, TypeError, KeyError):
         return defaults, "Could not read view settings; defaults are in use for this session."
 
@@ -80,8 +138,9 @@ def _write_preferences(path: Path | None, preferences: dict) -> bool:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                          delete=False) as stream:
             temporary = stream.name
-            json.dump({key: preferences[key] for key in ("columns", "sort", "descending")},
-                      stream)
+            keys = ("columns", "sort", "descending", "hidden_columns",
+                    "field_types", "hidden_field_types")
+            json.dump({key: preferences[key] for key in keys if key in preferences}, stream)
         os.replace(temporary, path)
         return True
     except OSError:
@@ -94,61 +153,249 @@ def _write_preferences(path: Path | None, preferences: dict) -> bool:
                 pass
 
 
-class ColumnsDialog(wx.Dialog):
-    """Choose visible columns and their order using native keyboard controls."""
+class OrderedVisibilityDialog(wx.Dialog):
+    """Choose and order visible items from a key-to-label mapping."""
 
-    def __init__(self, parent, visible):
-        super().__init__(parent, title="Contact Columns",
+    def __init__(self, parent, visible, hidden, *, labels, title, item, items):
+        super().__init__(parent, title=title,
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
-        self.keys = list(visible) + [key for key in COLUMNS if key not in visible]
+        self.labels = labels
+        self.item = item
+        self.title = title
+        self.visible_keys = list(visible)
+        self.hidden_keys = list(hidden or [])
+        self.hidden_keys.extend(key for key in labels
+                                if key not in self.visible_keys and key not in self.hidden_keys)
         root = wx.BoxSizer(wx.VERTICAL)
-        root.Add(wx.StaticText(self, label="&Columns (check to show):"), 0, wx.ALL, 10)
-        self.columns = wx.CheckListBox(self, choices=[COLUMNS[key] for key in self.keys])
-        for index, key in enumerate(self.keys):
-            self.columns.Check(index, key in visible)
-        root.Add(self.columns, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
+        root.Add(wx.StaticText(self, label=f"&Visible {items}:"), 0, wx.ALL, 10)
+        self.visible_items = wx.ListBox(self, choices=[labels[key] for key in self.visible_keys])
+        root.Add(self.visible_items, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
         row = wx.BoxSizer(wx.HORIZONTAL)
-        up = wx.Button(self, label="Move &up")
-        down = wx.Button(self, label="Move &down")
-        row.Add(up, 0, wx.RIGHT, 8)
-        row.Add(down)
+        self.up_button = wx.Button(self, label="Move &up")
+        self.down_button = wx.Button(self, label="Move &down")
+        self.hide_button = wx.Button(self, label=f"&Hide selected {item}")
+        row.Add(self.up_button, 0, wx.RIGHT, 8)
+        row.Add(self.down_button, 0, wx.RIGHT, 8)
+        row.Add(self.hide_button)
         root.Add(row, 0, wx.ALL, 10)
+        root.Add(wx.StaticText(self, label=f"Hidde&n {items}:"), 0, wx.LEFT | wx.RIGHT, 10)
+        self.hidden_items = wx.ListBox(self, choices=[labels[key] for key in self.hidden_keys])
+        root.Add(self.hidden_items, 1, wx.EXPAND | wx.ALL, 10)
+        self.show_button = wx.Button(self, label=f"&Show selected {item}")
+        root.Add(self.show_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        root.Add(wx.StaticText(self, label=f"At least one {item} must remain visible."),
+                 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         root.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.ALL | wx.EXPAND, 10)
         self.SetSizerAndFit(root)
-        self.SetMinSize(self.FromDIP((360, 280)))
-        up.Bind(wx.EVT_BUTTON, lambda event: self._move(-1))
-        down.Bind(wx.EVT_BUTTON, lambda event: self._move(1))
+        self.SetMinSize(self.FromDIP((450, 400)))
+        self.up_button.Bind(wx.EVT_BUTTON, lambda event: self._move(-1))
+        self.down_button.Bind(wx.EVT_BUTTON, lambda event: self._move(1))
+        self.hide_button.Bind(wx.EVT_BUTTON, lambda event: self._hide())
+        self.show_button.Bind(wx.EVT_BUTTON, lambda event: self._show())
+        self.visible_items.Bind(wx.EVT_LISTBOX, lambda event: self._enable_buttons())
+        self.hidden_items.Bind(wx.EVT_LISTBOX, lambda event: self._enable_buttons())
         self.Bind(wx.EVT_BUTTON, self._ok, id=wx.ID_OK)
-        self.columns.SetSelection(0)
-        self.columns.SetFocus()
+        if self.visible_keys:
+            self.visible_items.SetSelection(0)
+        self.visible_items.SetFocus()
+        self._enable_buttons()
+        help_text = (f"Select a visible {item} and use Move up or Move down to change its order. "
+                     f"Use Hide selected {item} to move it to Hidden {items}. Select a hidden "
+                     f"{item} and use Show selected {item} to move it back. At least one {item} "
+                     "must remain visible. Choose OK to save or Cancel to discard changes.")
+        bind_context_help(self, {}, help_text, title=f"{title} Help")
+
+    def _enable_buttons(self):
+        index = self.visible_items.GetSelection()
+        hidden = self.hidden_items.GetSelection()
+        self.up_button.Enable(index != wx.NOT_FOUND and index > 0)
+        self.down_button.Enable(index != wx.NOT_FOUND and index < len(self.visible_keys) - 1)
+        self.hide_button.Enable(index != wx.NOT_FOUND and len(self.visible_keys) > 1)
+        self.show_button.Enable(hidden != wx.NOT_FOUND)
 
     def _move(self, direction):
-        index = self.columns.GetSelection()
+        index = self.visible_items.GetSelection()
         other = index + direction
-        if index == wx.NOT_FOUND or not 0 <= other < len(self.keys):
+        if index == wx.NOT_FOUND or not 0 <= other < len(self.visible_keys):
             return
-        checks = [self.columns.IsChecked(i) for i in range(len(self.keys))]
-        self.keys[index], self.keys[other] = self.keys[other], self.keys[index]
-        checks[index], checks[other] = checks[other], checks[index]
-        self.columns.Set([COLUMNS[key] for key in self.keys])
-        for i, checked in enumerate(checks):
-            self.columns.Check(i, checked)
-        self.columns.SetSelection(other)
-        self.columns.SetFocus()
+        self.visible_keys[index], self.visible_keys[other] = (
+            self.visible_keys[other], self.visible_keys[index])
+        self.visible_items.Set([self.labels[key] for key in self.visible_keys])
+        self.visible_items.SetSelection(other)
+        self.visible_items.SetFocus()
+        self._enable_buttons()
 
-    def selected_columns(self):
-        return [key for i, key in enumerate(self.keys) if self.columns.IsChecked(i)]
+    def _transfer(self, source, source_keys, target, target_keys):
+        index = source.GetSelection()
+        if index == wx.NOT_FOUND:
+            return
+        target_keys.append(source_keys.pop(index))
+        source.Set([self.labels[key] for key in source_keys])
+        if source_keys:
+            source.SetSelection(min(index, len(source_keys) - 1))
+        target.Set([self.labels[key] for key in target_keys])
+        target.SetSelection(len(target_keys) - 1)
+        target.SetFocus()
+        self._enable_buttons()
+
+    def _hide(self):
+        if len(self.visible_keys) > 1:
+            self._transfer(self.visible_items, self.visible_keys,
+                           self.hidden_items, self.hidden_keys)
+
+    def _show(self):
+        self._transfer(self.hidden_items, self.hidden_keys,
+                       self.visible_items, self.visible_keys)
+
+    def selected_items(self):
+        return list(self.visible_keys)
+
+    def hidden_item_order(self):
+        return list(self.hidden_keys)
 
     def _ok(self, _event):
-        if not self.selected_columns():
-            wx.MessageBox("Show at least one column.", "Contact Columns",
+        if not self.selected_items():
+            wx.MessageBox(f"Show at least one {self.item}.", self.title,
                           wx.OK | wx.ICON_WARNING, self)
-            self.columns.SetFocus()
+            self.visible_items.SetFocus()
             return
         self.EndModal(wx.ID_OK)
 
+
+class ColumnsDialog(OrderedVisibilityDialog):
+    """Choose contact-list columns and their order."""
+
+    def __init__(self, parent, visible, hidden=None):
+        super().__init__(parent, visible, hidden, labels=COLUMNS, title="Contact Columns",
+                         item="column", items="columns")
+        self.visible_columns = self.visible_items
+        self.hidden_columns = self.hidden_items
+
+    def selected_columns(self):
+        return self.selected_items()
+
+    def hidden_column_order(self):
+        return self.hidden_item_order()
+
+
+def _invalid_text(value):
+    return any((ord(char) < 32 and char not in "\n\t") or ord(char) == 127 for char in value)
+
+
+def _birthday_problem(value):
+    try:
+        if len(value) != 10 or value[4] != "-" or value[7] != "-":
+            raise ValueError
+        date.fromisoformat(value)
+    except ValueError:
+        return "Enter a valid birthday as YYYY-MM-DD."
+    return None
+
+
+def _entry_problem(kind, value, label):
+    if kind not in ENTRY_KINDS or not isinstance(label, str):
+        return "Choose a supported entry type and label."
+    parts = ENTRY_COMPONENTS.get(kind)
+    if parts:
+        if not isinstance(value, tuple) or len(value) != len(parts):
+            return f"Enter the {kind.lower()} components."
+        values = value
+    elif isinstance(value, str):
+        values = (value,)
+    else:
+        return "Enter a valid field value."
+    if not all(isinstance(part, str) for part in values):
+        return "Enter valid field values."
+    if not values or not any(part.strip() for part in values):
+        return "Enter at least one value."
+    if any(_invalid_text(part) for part in values):
+        return "The value contains unsupported control characters."
+    if kind == "Email" and ("@" not in value or any(char.isspace() for char in value)):
+        return "Enter a valid email address."
+    if kind == "Birthday":
+        problem = _birthday_problem(value)
+        if problem:
+            return problem
+    if kind in LABELED_ENTRIES and (
+            not label.strip() or any(ord(char) < 32 or ord(char) == 127 for char in label)):
+        return "Enter a single-line, non-empty label."
+    if kind not in LABELED_ENTRIES and label:
+        return "This entry type does not accept a label."
+    return None
+
+
+class ContactEntryDialog(wx.Dialog):
+    """Collect a new backend entry, including structured name and address parts."""
+
+    def __init__(self, parent, backend):
+        super().__init__(parent, title="Add Contact Entry",
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self.backend = backend
+        root = wx.BoxSizer(wx.VERTICAL)
+        root.Add(wx.StaticText(self, label="Entry &type:"), 0, wx.ALL, 8)
+        self.kind = wx.Choice(self, choices=list(ENTRY_KINDS))
+        self.kind.SetSelection(0)
+        root.Add(self.kind, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        self.value_label = wx.StaticText(self, label="&Value:")
+        root.Add(self.value_label, 0, wx.ALL, 8)
+        self.value = wx.TextCtrl(self, style=wx.TE_MULTILINE, size=self.FromDIP((-1, 60)))
+        root.Add(self.value, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        self.components = []
+        for _ in range(7):
+            label = wx.StaticText(self, label="")
+            control = wx.TextCtrl(self)
+            root.Add(label, 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
+            root.Add(control, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+            self.components.append((label, control))
+        self.entry_label = wx.StaticText(self, label="&Label (standard or custom):")
+        root.Add(self.entry_label, 0, wx.ALL, 8)
+        self.label = wx.ComboBox(self, choices=list(STANDARD_LABELS))
+        root.Add(self.label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        root.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.ALL | wx.EXPAND, 8)
+        self.SetSizer(root)
+        self.kind.Bind(wx.EVT_CHOICE, self._kind_changed)
+        self.Bind(wx.EVT_BUTTON, self._ok, id=wx.ID_OK)
+        self._kind_changed(None)
+        self.SetSize(self.FromDIP((480, 620)))
+        self.SetMinSize(self.FromDIP((400, 420)))
+        bind_context_help(self, {}, "Choose an entry type, then enter its value or components. "
+                          "For email, phone, address, URL and related name, select a standard label "
+                          "or type a custom label. Adding is staged until you confirm Save.",
+                          title="Add Contact Entry Help")
+
+    def _kind_changed(self, _event):
+        kind = self.kind.GetStringSelection()
+        parts = ENTRY_COMPONENTS.get(kind, ())
+        self.value_label.Show(not parts)
+        self.value.Show(not parts)
+        for index, (label, control) in enumerate(self.components):
+            label.Show(index < len(parts))
+            control.Show(index < len(parts))
+            if index < len(parts):
+                label.SetLabel(parts[index] + ":")
+        self.entry_label.Show(kind in LABELED_ENTRIES)
+        self.label.Show(kind in LABELED_ENTRIES)
+        self.Layout()
+
+    def entry(self):
+        kind = self.kind.GetStringSelection()
+        parts = ENTRY_COMPONENTS.get(kind)
+        value = (tuple(control.GetValue() for _, control in self.components[:len(parts)])
+                 if parts else self.value.GetValue())
+        return self.backend.ContactEntry(kind, value,
+                                         self.label.GetValue() if kind in LABELED_ENTRIES else "")
+
+    def _ok(self, _event):
+        entry = self.entry()
+        problem = _entry_problem(entry.kind, entry.value, entry.label)
+        if problem:
+            wx.MessageBox(problem, "Add Contact Entry", wx.OK | wx.ICON_WARNING, self)
+            return
+        self.EndModal(wx.ID_OK)
+
+
 PRIVACY_NOTICE = (
-    "Experimental: contact editing has not yet been fully verified with a live iCloud account. "
+    "Contact editing has not yet been fully verified with a live iCloud account. "
     "Contacts are read from "
     "iCloud only while this window is open, are kept in memory for this session only and "
     "are never saved on this computer. Changes are sent to iCloud only after you confirm "
@@ -183,8 +430,8 @@ def _describe(value: str, label: str) -> str:
     return f"{shown} ({label})" if label else shown
 
 
-def _deliver_safely(dialog: ContactsDialog, future: Future) -> None:
-    """GUI-thread entry point; ignores results for closed or destroyed dialogs."""
+def _deliver_safely(dialog: ContactsDialog | ContactsPanel, future: Future) -> None:
+    """GUI-thread entry point; ignores results for closed or destroyed views."""
     try:
         if not dialog or dialog.closing:
             return
@@ -193,17 +440,10 @@ def _deliver_safely(dialog: ContactsDialog, future: Future) -> None:
     dialog._deliver(future)
 
 
-class ContactsDialog(wx.Dialog):
-    """Browse, review and carefully edit iCloud contacts; optionally pick emails."""
-
-    def __init__(self, parent: wx.Window | None, client: Any, *, picker: bool = False,
-                 backend: Any = None, executor: Any = None,
-                 call_after: Callable[..., Any] | None = None):
-        super().__init__(
-            parent,
-            title="Choose Contacts from iCloud" if picker else "iCloud Contacts",
-            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
-        )
+class _ContactsView:
+    def _init_view(self, parent: wx.Window | None, client: Any, *, picker: bool = False,
+                   backend: Any = None, executor: Any = None,
+                   call_after: Callable[..., Any] | None = None) -> None:
         self.backend = backend if backend is not None else _load_backend()
         self.client = client
         self.picker = picker
@@ -222,8 +462,12 @@ class ContactsDialog(wx.Dialog):
         self.book: Any = None
         self.summaries: list[Any] = []
         self.all_summaries: list[Any] = []
+        self.contacts_loaded = False
         self.contact: Any = None
         self.drafts: dict[int, tuple[str, str]] = {}
+        self.additions: list[Any] = []
+        self.removals: set[int] = set()
+        self.field_rows: list[Any] = []
         self.needs_reload = False
         self.selected_row: int | None = None
         self.email_choices: list[tuple[str, str]] = []
@@ -308,29 +552,33 @@ class ContactsDialog(wx.Dialog):
                                   size=self.FromDIP((-1, 44)))
         root.Add(self.status, 0, wx.ALL | wx.EXPAND, 6)
 
-        buttons = wx.StdDialogButtonSizer()
         self.ok_button = None
-        if self.picker:
-            self.ok_button = wx.Button(panel, wx.ID_OK, label="&Use chosen addresses")
-            buttons.AddButton(self.ok_button)
-        self.close_button = wx.Button(panel, wx.ID_CANCEL,
-                                      label="Cancel" if self.picker else "Close")
-        buttons.AddButton(self.close_button)
-        buttons.Realize()
-        root.Add(buttons, 0, wx.ALL | wx.EXPAND, 10)
+        self.close_button = None
+        if not self._embedded:
+            buttons = wx.StdDialogButtonSizer()
+            if self.picker:
+                self.ok_button = wx.Button(panel, wx.ID_OK, label="&Use chosen addresses")
+                buttons.AddButton(self.ok_button)
+            self.close_button = wx.Button(panel, wx.ID_CANCEL,
+                                          label="Cancel" if self.picker else "Close")
+            buttons.AddButton(self.close_button)
+            buttons.Realize()
+            root.Add(buttons, 0, wx.ALL | wx.EXPAND, 10)
         panel.SetSizer(root)
         panel.SetupScrolling()
         outer = wx.BoxSizer(wx.VERTICAL)
         outer.Add(panel, 1, wx.EXPAND)
         self.SetSizer(outer)
-        self.SetEscapeId(wx.ID_CANCEL)
-        self.SetSize(self.FromDIP((760, 860 if self.picker else 740)))
-        self.SetMinSize(self.FromDIP((600, 520)))
+        if not self._embedded:
+            self.SetEscapeId(wx.ID_CANCEL)
+            self.SetSize(self.FromDIP((760, 860 if self.picker else 740)))
+            self.SetMinSize(self.FromDIP((600, 520)))
 
         self._render_columns()
         bind = self.Bind
         bind(wx.EVT_CHOICE, self.on_book, self.book_choice)
         bind(wx.EVT_TEXT, self.on_search_contacts, self.search_contacts)
+        bind(wx.EVT_KEY_DOWN, self.on_search_key, self.search_contacts)
         bind(wx.EVT_LIST_ITEM_SELECTED, lambda _e: self._enable(), self.contact_list)
         bind(wx.EVT_LIST_ITEM_DESELECTED, lambda _e: self._enable(), self.contact_list)
         bind(wx.EVT_LIST_ITEM_ACTIVATED, self.on_load, self.contact_list)
@@ -340,23 +588,29 @@ class ContactsDialog(wx.Dialog):
         if not self.picker:
             bind(wx.EVT_LIST_ITEM_SELECTED, self.on_field_selected, self.field_list)
             bind(wx.EVT_TEXT, self.on_field_edit, self.label_ctrl)
+            bind(wx.EVT_COMBOBOX, self.on_field_edit, self.label_ctrl)
             bind(wx.EVT_TEXT, self.on_field_edit, self.value_ctrl)
             bind(wx.EVT_BUTTON, self.on_revert, self.revert_button)
             bind(wx.EVT_BUTTON, self.on_save, self.save_button)
+            bind(wx.EVT_BUTTON, self.on_field_layout, self.field_layout_button)
+            bind(wx.EVT_BUTTON, self.on_add_entry, self.add_entry_button)
+            bind(wx.EVT_BUTTON, self.on_remove_entry, self.remove_entry_button)
         for control, handler in (
             (self.refresh_button, self.on_refresh), (self.find_books_button, self.on_find_books),
             (self.load_button, self.on_load), (self.reload_button, self.on_reload),
             (self.columns_button, self.on_columns), (self.menu_button, self.on_context_menu),
-            (self.close_button, self.on_close),
         ):
             bind(wx.EVT_BUTTON, handler, control)
+        if self.close_button is not None:
+            bind(wx.EVT_BUTTON, self.on_close, self.close_button)
         if self.picker:
             bind(wx.EVT_CHECKLISTBOX, lambda _e: self._enable(), self.email_list)
             bind(wx.EVT_LISTBOX, lambda _e: self._enable(), self.picked_list)
             bind(wx.EVT_BUTTON, self.on_add_checked, self.add_button)
             bind(wx.EVT_BUTTON, self.on_remove_picked, self.remove_button)
             bind(wx.EVT_BUTTON, self.on_ok, self.ok_button)
-        bind(wx.EVT_CLOSE, self.on_close)
+        if not self._embedded:
+            bind(wx.EVT_CLOSE, self.on_close)
         self._bind_help()
 
     def _build_editor(self, root, panel):
@@ -371,8 +625,8 @@ class ContactsDialog(wx.Dialog):
         self._label(root, "Field type:")
         self.type_ctrl = wx.TextCtrl(panel, style=wx.TE_READONLY)
         root.Add(self.type_ctrl, 0, wx.ALL | wx.EXPAND, 6)
-        self._label(root, "Field &label (email and phone only, for example home or work):")
-        self.label_ctrl = wx.TextCtrl(panel)
+        self._label(root, "Field &label (email, phone, address, URL or related name; select or type):")
+        self.label_ctrl = wx.ComboBox(panel, choices=list(STANDARD_LABELS))
         root.Add(self.label_ctrl, 0, wx.ALL | wx.EXPAND, 6)
         self._label(root, "Field &value:")
         self.value_ctrl = wx.TextCtrl(panel, style=wx.TE_MULTILINE,
@@ -384,6 +638,13 @@ class ContactsDialog(wx.Dialog):
         row.Add(self.revert_button, 0, wx.RIGHT, 8)
         row.Add(self.save_button)
         root.Add(row, 0, wx.LEFT | wx.RIGHT, 10)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.field_layout_button = wx.Button(panel, label="Field &types...")
+        self.add_entry_button = wx.Button(panel, label="A&dd entry...")
+        self.remove_entry_button = wx.Button(panel, label="Remo&ve entry...")
+        for control in (self.field_layout_button, self.add_entry_button, self.remove_entry_button):
+            row.Add(control, 0, wx.RIGHT, 8)
+        root.Add(row, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
 
     def _bind_help(self) -> None:
         topics = {
@@ -392,24 +653,32 @@ class ContactsDialog(wx.Dialog):
             self.find_books_button: "Look up your iCloud address books again.",
             self.contact_list: "Select a contact, then press Enter or Load selected contact "
                                "to read its fields from iCloud. Column headings show the sort "
-                               "direction. Use Contact actions or the context menu to sort.",
-            self.columns_button: "Choose which contact columns appear and their order.",
+                               "direction. Use arrow keys to navigate all matching contacts. "
+                               "Use Contact actions or the context menu to sort.",
+            self.columns_button: "Choose visible and hidden contact columns and their order.",
             self.menu_button: "Open contact actions, including sorting and copying.",
             self.search_contacts: "Filter the current address book by contact name or email. "
-                                  "Clear the search to show all contacts.",
+                                  "Press Down Arrow or Enter to select a result and move to "
+                                  "the contacts list. Clear the search to show all contacts.",
             self.load_button: "Load the selected contact's current fields and version from iCloud.",
             self.reload_button: "Read the loaded contact from iCloud again, discarding unsaved "
                                 "edits after confirmation. Required after a conflict.",
-            self.field_list: "Editable fields of the loaded contact. Select one to review or "
-                             "edit it below. Photos and unsupported fields are not listed.",
+            self.field_list: "Select a field to review or edit. Unsupported properties are "
+                             "listed by name and group only; their contents are not displayed.",
             self.type_ctrl: "The kind of the selected field. The kind cannot be changed.",
-            self.label_ctrl: "The label of an email address or phone number, such as home or "
-                             "work. Other fields have no label.",
-            self.value_ctrl: "The value of the selected field. Display name, email and phone "
-                             "cannot be empty. Only notes may span several lines.",
+            self.label_ctrl: "Select a standard label or type a custom one for email, phone, "
+                             "address, URL or related name. Address components share one label.",
+            self.value_ctrl: "The value of the selected field. Required values cannot be empty. "
+                             "Birthdays use YYYY-MM-DD.",
             self.revert_button: "Undo your unsaved edits to the selected field.",
             self.save_button: "Review and confirm all changed fields before they are sent to "
                               "iCloud. If the contact changed on iCloud, nothing is saved.",
+            getattr(self, "field_layout_button", None): "Choose the visible field types and "
+                             "their order for all opened contacts.",
+            getattr(self, "add_entry_button", None): "Stage a new entry; save and confirm it "
+                             "before it is sent to iCloud.",
+            getattr(self, "remove_entry_button", None): "Stage removal of the entire selected "
+                             "entry, including shared address components or organization units.",
             self.status: "Progress, results and errors for the current operation.",
             self.close_button: "Close this window once no iCloud operation is running. "
                                "Unsaved edits are discarded after confirmation; contacts "
@@ -442,12 +711,16 @@ class ContactsDialog(wx.Dialog):
         result = {}
         for field in self.contact.fields:
             pair = self.drafts.get(field.index)
-            if is_editable(field) and pair is not None and pair != (field.value, field.label):
+            if (is_editable(field) and not self._entry_removed(field.index)
+                    and pair is not None and pair != (field.value, field.label)):
                 result[field.index] = pair
         return result
 
+    def _entry_removed(self, index):
+        return any(index // 10 == removed // 10 for removed in self.removals)
+
     def _discard_ok(self) -> bool:
-        if not self._changes():
+        if not (self._changes() or self.additions or self.removals):
             return True
         name = self.contact.name if self.contact is not None else "this contact"
         return self._ask(f"Discard unsaved changes to \u201c{name}\u201d?", "Unsaved Changes",
@@ -456,7 +729,7 @@ class ContactsDialog(wx.Dialog):
     def _selected_field(self) -> Any:
         if self.contact is None or self.selected_row is None:
             return None
-        return self.contact.fields[self.selected_row]
+        return self.field_rows[self.selected_row] if self.selected_row < len(self.field_rows) else None
 
     def _enable(self) -> None:
         idle = self.future is None
@@ -465,21 +738,33 @@ class ContactsDialog(wx.Dialog):
         self.book_choice.Enable(idle and bool(self.books))
         self.find_books_button.Enable(idle)
         self.refresh_button.Enable(idle and self.book is not None)
+        self.search_contacts.Enable(idle and self.contacts_loaded)
         self.contact_list.Enable(bool(self.summaries))
         self.load_button.Enable(idle and self.contact_list.GetFirstSelected() != wx.NOT_FOUND)
         self.reload_button.Enable(idle and loaded)
         if not self.picker:
-            self.field_list.Enable(loaded)
-            editable = idle and field is not None and is_editable(field)
+            self.field_list.Enable(loaded and bool(self.field_rows))
+            pending = field is not None and getattr(field, "pending", False)
+            removed = (field is not None and getattr(field, "index", None) is not None
+                       and field.index >= 0 and self._entry_removed(field.index))
+            readonly = field is not None and getattr(field, "read_only", False)
+            editable = (idle and field is not None and is_editable(field)
+                        and not pending and not removed and not readonly)
             # Read-only text stays enabled so screen readers can still read it.
             self.type_ctrl.Enable(field is not None)
             self.value_ctrl.Enable(field is not None)
             self.value_ctrl.SetEditable(editable)
             self.label_ctrl.Enable(field is not None)
             self.label_ctrl.SetEditable(editable and _kind(field) in LABEL_KINDS)
-            self.revert_button.Enable(editable and field.index in self.drafts)
+            self.revert_button.Enable(idle and field is not None
+                                      and (removed or (editable and field.index in self.drafts)))
+            self.field_layout_button.Enable(idle)
+            self.add_entry_button.Enable(idle and loaded and not self.needs_reload)
+            removable = (pending or (field is not None and is_editable(field) and not readonly
+                         and _kind(field) not in NAME_KINDS | {"display name"} and not removed))
+            self.remove_entry_button.Enable(idle and loaded and removable and not self.needs_reload)
             self.save_button.Enable(idle and loaded and not self.needs_reload
-                                    and bool(self._changes()))
+                                    and bool(self._changes() or self.additions or self.removals))
         if self.picker:
             self.email_list.Enable(bool(self.email_choices))
             self.add_button.Enable(bool(self.email_list.GetCheckedItems()))
@@ -490,6 +775,8 @@ class ContactsDialog(wx.Dialog):
     # ------------------------------------------------------------ async work
     def _start(self, kind: str, work: Callable[[], Any], callback: Callable[[Any], None],
                message: str) -> None:
+        if self.closing:
+            return
         focus = wx.Window.FindFocus()
         future = self.executor.submit(work)
         self.future, self.callback, self.busy_kind = future, callback, kind
@@ -617,7 +904,8 @@ class ContactsDialog(wx.Dialog):
         self._start("list", lambda: backend.list_contacts(client, book), self._contacts_listed,
                     f"Reading contacts from \u201c{book.name}\u201d.")
 
-    def _set_contacts(self, summaries: list[Any]) -> None:
+    def _set_contacts(self, summaries: list[Any], *, loaded: bool = False) -> None:
+        self.contacts_loaded = loaded
         self.all_summaries = list(summaries)
         self._filter_contacts()
 
@@ -717,11 +1005,13 @@ class ContactsDialog(wx.Dialog):
         self._sort_by(key, descending)
 
     def on_columns(self, _event):
-        with ColumnsDialog(self, self.view_preferences["columns"]) as dialog:
+        with ColumnsDialog(self, self.view_preferences["columns"],
+                           self.view_preferences.get("hidden_columns")) as dialog:
             if dialog.ShowModal() != wx.ID_OK:
                 return
             selected = self._selected_summary()
             self.view_preferences["columns"] = dialog.selected_columns()
+            self.view_preferences["hidden_columns"] = dialog.hidden_column_order()
             self._render_columns()
             self._filter_contacts()
             self._restore_selection(selected)
@@ -780,15 +1070,35 @@ class ContactsDialog(wx.Dialog):
         self._set_status("Copied to the clipboard." if success else "Could not open the clipboard.")
 
     def on_search_contacts(self, _event: Any) -> None:
+        if not self.contacts_loaded:
+            return
         self._filter_contacts()
         self._set_status(f"Showing {len(self.summaries)} of {len(self.all_summaries)} contacts.")
         self._enable()
 
+    def on_search_key(self, event: wx.KeyEvent) -> None:
+        if (event.GetKeyCode() not in (wx.WXK_DOWN, wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
+                or event.GetModifiers() != wx.MOD_NONE):
+            event.Skip()
+            return
+        if self.contacts_loaded and self.summaries and self.contact_list.IsEnabled():
+            index = self.contact_list.GetFirstSelected()
+            if index == wx.NOT_FOUND:
+                index = 0
+                self.contact_list.Select(index)
+            self.contact_list.Focus(index)
+            self.contact_list.EnsureVisible(index)
+            self.contact_list.SetFocus()
+            self._enable()
+
     def _contacts_listed(self, summaries: list[Any]) -> None:
-        self._set_contacts(summaries)
+        self._set_contacts(summaries, loaded=True)
         hint = " Load a contact to see its fields" + (
             " and choose its addresses." if self.picker else ".")
-        self._set_status(f"{len(self.summaries)} contacts in \u201c{self.book.name}\u201d." +
+        count = (f"Showing {len(self.summaries)} of {len(self.all_summaries)} contacts"
+                 if self.search_contacts.GetValue().strip()
+                 else f"{len(self.summaries)} contacts")
+        self._set_status(f"{count} in \u201c{self.book.name}\u201d." +
                          (hint if self.summaries else ""))
     # ---------------------------------------------------------------- contact
     def on_load(self, _event: Any) -> None:
@@ -814,6 +1124,9 @@ class ContactsDialog(wx.Dialog):
     def _clear_contact(self) -> None:
         self.contact = None
         self.drafts = {}
+        self.additions = []
+        self.removals = set()
+        self.field_rows = []
         self.needs_reload = False
         self.selected_row = None
         if not self.picker:
@@ -829,9 +1142,7 @@ class ContactsDialog(wx.Dialog):
         self._clear_contact()
         self.contact = contact
         if not self.picker:
-            for row, field in enumerate(contact.fields):
-                self.field_list.InsertItem(row, str(field.kind))
-                self._show_row(row)
+            self._render_fields()
         editable = sum(1 for field in contact.fields if is_editable(field))
         self.loaded_text.SetLabel(f"Loaded contact: {contact.name}")
         extra = ""
@@ -846,14 +1157,64 @@ class ContactsDialog(wx.Dialog):
             self._set_status(f"Loaded \u201c{contact.name}\u201d.{extra}")
         else:
             self._set_status(f"Loaded \u201c{contact.name}\u201d: {editable} editable fields.")
-        if contact.fields and not self.picker:
+        if self.field_rows and not self.picker:
             self._select_field(0)
 
+    def _field_type(self, field):
+        kind = _kind(field)
+        if getattr(field, "pending", False):
+            kind = {"name": "family name", "address": "address street"}.get(kind, kind)
+        return kind if kind in FIELD_TYPES else OTHER_KIND
+
+    def _visible_field_types(self):
+        visible = list(self.view_preferences.get("field_types", FIELD_TYPES))
+        hidden = self.view_preferences.get("hidden_field_types", ())
+        visible.extend(key for key in FIELD_TYPES if key not in visible and key not in hidden)
+        return visible
+
+    def _render_fields(self, selected=None):
+        if self.contact is None:
+            return
+        fields = list(self.contact.fields)
+        for prop in getattr(self.contact, "read_only", ()):
+            name = _one_line("".join(c if c.isprintable() else " " for c in str(prop.name)), 100)
+            group = _one_line("".join(c if c.isprintable() else " " for c in str(prop.group)), 100)
+            fields.append(SimpleNamespace(index=None, kind=name or "Unknown property",
+                                          label=group, value="", read_only=True))
+        for index, entry in enumerate(self.additions):
+            value = (", ".join(part for part in entry.value if part)
+                     if isinstance(entry.value, tuple) else entry.value)
+            fields.append(SimpleNamespace(index=-index - 1, kind=entry.kind, label=entry.label,
+                                          value=value, pending=True))
+        order = self._visible_field_types()
+        ranks = {kind: index for index, kind in enumerate(order)}
+        self.field_rows = sorted((field for field in fields if self._field_type(field) in ranks),
+                                 key=lambda field: ranks[self._field_type(field)])
+        self.selected_row = None
+        self.field_list.DeleteAllItems()
+        for row, field in enumerate(self.field_rows):
+            self.field_list.InsertItem(row, _one_line(field.kind))
+            self._show_row(row)
+        if selected is not None:
+            for row, field in enumerate(self.field_rows):
+                if field.index == selected:
+                    self._select_field(row)
+                    break
+        if self.selected_row is None:
+            for control in (self.type_ctrl, self.label_ctrl, self.value_ctrl):
+                control.ChangeValue("")
+        self._enable()
+
     def _show_row(self, row: int) -> None:
-        field = self.contact.fields[row]
+        field = self.field_rows[row]
         value, label = self.drafts.get(field.index, (field.value, field.label))
-        if not is_editable(field):
+        if getattr(field, "pending", False):
+            state = "Added"
+        elif not is_editable(field) or getattr(field, "read_only", False):
             state = "Read only"
+            value = "(Unsupported property; contents not displayed.)"
+        elif self._entry_removed(field.index):
+            state = "Removed"
         elif field.index in self._changes():
             state = "Changed"
         else:
@@ -866,15 +1227,19 @@ class ContactsDialog(wx.Dialog):
         self._select_field(event.GetIndex())
 
     def _select_field(self, row: int) -> None:
-        if self.contact is None or not 0 <= row < len(self.contact.fields):
+        if self.contact is None or not 0 <= row < len(self.field_rows):
             return
         self.selected_row = row
         if self.field_list.GetFirstSelected() != row:
             self.field_list.Select(row)
             self.field_list.Focus(row)
-        field = self.contact.fields[row]
+        field = self.field_rows[row]
         value, label = self.drafts.get(field.index, (field.value, field.label))
-        kind = str(field.kind) + ("" if is_editable(field) else " (read only)")
+        pending = getattr(field, "pending", False)
+        readonly = not is_editable(field) or getattr(field, "read_only", False)
+        if readonly and not pending:
+            value = "(Unsupported property; contents not displayed.)"
+        kind = str(field.kind) + (" (new)" if pending else " (read only)" if readonly else "")
         self.type_ctrl.ChangeValue(kind)
         self.label_ctrl.ChangeValue(label)
         self.value_ctrl.ChangeValue(value)
@@ -882,27 +1247,118 @@ class ContactsDialog(wx.Dialog):
 
     def on_field_edit(self, _event: Any) -> None:
         field = self._selected_field()
-        if field is None or not is_editable(field) or self.future is not None:
+        if (field is None or not is_editable(field) or self.future is not None
+                or getattr(field, "pending", False) or getattr(field, "read_only", False)
+                or self._entry_removed(field.index)):
             return
         label = self.label_ctrl.GetValue() if _kind(field) in LABEL_KINDS else field.label
         pair = (self.value_ctrl.GetValue(), label)
-        if pair == (field.value, field.label):
-            self.drafts.pop(field.index, None)
-        else:
-            self.drafts[field.index] = pair
-        self._show_row(self.selected_row)
+        peers = ([item for item in self.contact.fields
+                  if _kind(item) in ADDRESS_KINDS and item.index // 10 == field.index // 10]
+                 if _kind(field) in ADDRESS_KINDS else [field])
+        for item in peers:
+            value = pair[0] if item.index == field.index else self.drafts.get(
+                item.index, (item.value, item.label))[0]
+            updated = (value, label)
+            if updated == (item.value, item.label):
+                self.drafts.pop(item.index, None)
+            else:
+                self.drafts[item.index] = updated
+        for row, item in enumerate(self.field_rows):
+            if item in peers:
+                self._show_row(row)
         self._enable()
 
     def on_revert(self, _event: Any) -> None:
         field = self._selected_field()
-        if field is not None:
+        if field is not None and getattr(field, "index", None) is not None and field.index >= 0:
+            if self._entry_removed(field.index):
+                self.removals = {index for index in self.removals
+                                 if index // 10 != field.index // 10}
+                self._render_fields(field.index)
+                self._set_status(f"Restored the {field.kind} entry.")
+                return
             self.drafts.pop(field.index, None)
-            self._show_row(self.selected_row)
-            self._select_field(self.selected_row)
+            if _kind(field) in ADDRESS_KINDS:
+                for item in self.contact.fields:
+                    if _kind(item) in ADDRESS_KINDS and item.index // 10 == field.index // 10:
+                        value = self.drafts.get(item.index, (item.value, item.label))[0]
+                        if value == item.value:
+                            self.drafts.pop(item.index, None)
+                        else:
+                            self.drafts[item.index] = (value, item.label)
+            self._render_fields(field.index)
             self._set_status(f"Reverted the {field.kind} field.")
 
+    def on_field_layout(self, _event):
+        visible = self._visible_field_types()
+        hidden = self.view_preferences.get("hidden_field_types")
+        with OrderedVisibilityDialog(self, visible, hidden, labels=FIELD_TYPES,
+                                     title="Contact Field Types", item="field type",
+                                     items="field types") as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            selected = self._selected_field()
+            self.view_preferences["field_types"] = dialog.selected_items()
+            self.view_preferences["hidden_field_types"] = dialog.hidden_item_order()
+            self._render_fields(getattr(selected, "index", None))
+            self._save_view()
+            self._set_status("Field layout updated. Hidden fields and their unsaved changes "
+                             "are still included when saving the contact.")
+
+    def on_add_entry(self, _event):
+        if self.future is not None or self.contact is None or self.needs_reload:
+            return
+        with ContactEntryDialog(self, self.backend) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            entry = dialog.entry()
+        problem = _entry_problem(entry.kind, entry.value, entry.label)
+        if problem:
+            self._set_status(f"Entry not added: {problem}")
+            return
+        singleton_types = {
+            "Name": NAME_KINDS, "Organization": {"organization", "organization unit"},
+        }
+        kinds = singleton_types.get(entry.kind, {entry.kind.casefold()})
+        if entry.kind not in LABELED_ENTRIES and (
+                any(_kind(field) in kinds for field in self.contact.fields)
+                or any(item.kind == entry.kind for item in self.additions)):
+            self._set_status("That field already exists; edit it instead.")
+            return
+        self.additions.append(entry)
+        self._render_fields(-len(self.additions))
+        self._set_status("Entry staged. Save and confirm to send it to iCloud.")
+
+    def on_remove_entry(self, _event):
+        field = self._selected_field()
+        if field is None or self.future is not None or self.needs_reload:
+            return
+        if getattr(field, "pending", False):
+            self.additions.pop(-field.index - 1)
+            self._render_fields()
+            self._set_status("Staged addition removed.")
+            return
+        if (getattr(field, "read_only", False) or not is_editable(field)
+                or _kind(field) in NAME_KINDS | {"display name"}
+                or self._entry_removed(field.index)):
+            return
+        message = (f"Stage removal of the entire {field.kind} entry? Address components and "
+                   "organization units belonging to the entry will also be removed. "
+                   "Unsaved edits to that entry will be discarded. Nothing is sent until "
+                   "you confirm Save.")
+        if self._ask(message, "Remove Contact Entry",
+                     wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING) != wx.YES:
+            return
+        self.removals.add(field.index)
+        self.drafts = {index: pair for index, pair in self.drafts.items()
+                       if index // 10 != field.index // 10}
+        self._render_fields(field.index)
+        self._set_status("Entry removal staged. Revert to restore it, or save and confirm.")
+
     def _validate(self, changes: dict[int, tuple[str, str]]) -> str | None:
-        for row, field in enumerate(self.contact.fields):
+        address_labels = {}
+        for field in self.contact.fields:
             if field.index not in changes:
                 continue
             value, label = changes[field.index]
@@ -910,25 +1366,46 @@ class ContactsDialog(wx.Dialog):
             problem = None
             if kind in REQUIRED_KINDS and not value.strip():
                 problem = f"{field.kind} cannot be empty."
-            elif kind not in MULTILINE_KINDS and ("\n" in value or "\r" in value):
-                problem = f"{field.kind} must be a single line."
-            elif kind == EMAIL_KIND and ("@" not in value or " " in value.strip()):
+            elif _invalid_text(value):
+                problem = f"{field.kind} contains unsupported control characters."
+            elif kind == EMAIL_KIND and ("@" not in value or any(c.isspace() for c in value)):
                 problem = "Enter a valid email address."
-            elif label != field.label and (not label.strip() or any(c in label for c in "\r\n\t")):
+            elif kind == "birthday":
+                problem = _birthday_problem(value)
+            if not problem and label != field.label and (
+                    not label.strip() or any(ord(c) < 32 or ord(c) == 127 for c in label)):
                 problem = "A changed label must be a single, non-empty line."
+            if kind in ADDRESS_KINDS:
+                block = field.index // 10
+                previous = address_labels.setdefault(block, label)
+                if label != previous:
+                    problem = "Address components must have the same label."
+                if not any(changes.get(item.index, (item.value, item.label))[0].strip()
+                           for item in self.contact.fields if _kind(item) in ADDRESS_KINDS
+                           and item.index // 10 == block):
+                    problem = "An address cannot be empty; remove the entry instead."
             if problem:
-                self._select_field(row)
+                for row, item in enumerate(self.field_rows):
+                    if item.index == field.index:
+                        self._select_field(row)
+                        break
                 return problem
         return None
 
     def on_save(self, _event: Any) -> None:
         changes = self._changes()
-        if self.future is not None or self.contact is None or not changes:
+        if (self.future is not None or self.contact is None
+                or not (changes or self.additions or self.removals)):
             return
         if self.needs_reload:
             self._set_status("Reload the contact before saving.")
             return
         problem = self._validate(changes)
+        if not problem:
+            for entry in self.additions:
+                problem = _entry_problem(entry.kind, entry.value, entry.label)
+                if problem:
+                    break
         if problem:
             self._set_status(f"Not saved: {problem}")
             wx.Bell()
@@ -938,16 +1415,31 @@ class ContactsDialog(wx.Dialog):
             if field.index in changes:
                 lines.append(f"{field.kind}: {_describe(field.value, field.label)} \u2192 "
                              f"{_describe(*changes[field.index])}")
-        lines += ["", ("Photos and other fields are not changed. If the contact changed on "
+        for entry in self.additions:
+            value = (", ".join(part for part in entry.value if part)
+                     if isinstance(entry.value, tuple) else entry.value)
+            lines.append(f"Add {entry.kind}: {_describe(value, entry.label)}")
+        for index in sorted(self.removals):
+            lines.append("Remove entire entry:")
+            for field in self.contact.fields:
+                if field.index // 10 == index // 10:
+                    lines.append(f"  {field.kind}: {_describe(field.value, field.label)}")
+        lines += ["", "Long values are shortened in this preview.",
+                  ("Photos and other fields are not changed. If the contact changed on "
                       "iCloud since you loaded it, nothing will be saved.")]
         if self._ask("\n".join(lines), "Confirm iCloud Contact Change",
                      wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING) != wx.YES:
             self._set_status("Save cancelled. Nothing was sent to iCloud.")
             return
         backend, client, contact = self.backend, self.client, self.contact
+        additions, removals = tuple(self.additions), tuple(sorted(self.removals))
 
         def work():
-            backend.save_contact(client, contact, dict(changes))
+            if additions or removals:
+                backend.save_contact(client, contact, dict(changes), additions=additions,
+                                     removals=removals, confirm_entry_changes=True)
+            else:
+                backend.save_contact(client, contact, dict(changes))
             try:
                 return backend.load_contact(client, contact.url), None
             except Exception as exc:  # noqa: BLE001 - the save itself already succeeded
@@ -1024,12 +1516,15 @@ class ContactsDialog(wx.Dialog):
         if self.busy_kind == "save":
             text = "Saving to iCloud. Wait until it finishes so the outcome is known."
         else:
-            text = "Working with iCloud. Wait until it finishes before closing."
+            text = ("Working with iCloud. Wait until it finishes before "
+                    + ("switching views." if self._embedded else "closing."))
         self._set_status(text)
         wx.Bell()
 
     def shutdown(self) -> None:
         """Ignore pending results and release the worker without waiting on the network."""
+        if self.closing:
+            return
         self.closing = True
         if self.future is not None:
             self.future.cancel()
@@ -1043,6 +1538,60 @@ class ContactsDialog(wx.Dialog):
         else:
             self.SetReturnCode(code)
             self.Hide()
+
+
+class ContactsDialog(_ContactsView, wx.Dialog):
+    """Browse, review and carefully edit iCloud contacts; optionally pick emails."""
+
+    def __init__(self, parent: wx.Window | None, client: Any, *, picker: bool = False,
+                 backend: Any = None, executor: Any = None,
+                 call_after: Callable[..., Any] | None = None):
+        wx.Dialog.__init__(
+            self, parent, title="Choose Contacts from iCloud" if picker else "iCloud Contacts",
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self._embedded = False
+        self._init_view(parent, client, picker=picker, backend=backend, executor=executor,
+                        call_after=call_after)
+
+
+class ContactsPanel(_ContactsView, wx.Panel):
+    """Embeddable manager; the caller owns the client and view switching.
+
+    Call can_leave() before switching away, then shutdown() before destruction.
+    Accepting the discard prompt clears the loaded contact and its pending edits.
+    shutdown() never waits for a running network request: if called while busy,
+    retain the panel and do not reuse or close the client until can_leave() returns
+    True. Shutdown discards edits without prompting. Destroying the panel also
+    initiates this non-blocking shutdown.
+    """
+
+    def __init__(self, parent: wx.Window, client: Any, backend: Any = None):
+        wx.Panel.__init__(self, parent)
+        self._embedded = True
+        self._init_view(parent, client, backend=backend)
+        self.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
+
+    def can_leave(self) -> bool:
+        """Check client idleness and confirm discarding any unsaved edits."""
+        if self.closing:
+            return self.future is None or self.future.done()
+        if self.future is not None:
+            self._wait_message()
+            return False
+        dirty = bool(self._changes() or self.additions or self.removals)
+        if dirty:
+            if not self._discard_ok():
+                return False
+            self._clear_contact()
+            self._enable()
+            self._set_status("Unsaved changes discarded.")
+        return True
+
+    def _on_destroy(self, event: Any) -> None:
+        if event.GetEventObject() is self:
+            self.shutdown()
+        event.Skip()
 
 
 def open_contacts(parent: wx.Window | None, client: Any, *, picker: bool = False,
@@ -1104,6 +1653,18 @@ def open_icloud_contacts(parent: wx.Window | None) -> None:
     from .icloud_account import account_for_window
 
     account = account_for_window(parent)
+    if account and account["password"]:
+        try:
+            client = icloud_calendar.create_client(account["email"], account["password"])
+        except icloud_calendar.ICloudError as exc:
+            wx.MessageBox(str(exc), "iCloud Contacts", wx.OK | wx.ICON_ERROR, parent)
+            return
+        try:
+            open_contacts(parent, client)
+        finally:
+            client.close()
+        return
+
     with ContactsSignInDialog(parent, account) as dialog:
         while dialog.ShowModal() == wx.ID_OK:
             email = dialog.email.GetValue()
@@ -1121,3 +1682,100 @@ def open_icloud_contacts(parent: wx.Window | None) -> None:
             finally:
                 client.close()
             break
+
+
+class ContactsBackupDialog(wx.Dialog):
+    def __init__(self, parent, client, destination):
+        super().__init__(parent, title="Back Up iCloud Contacts")
+        from . import icloud_contacts
+
+        self.cancelled = Event()
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="contacts-backup")
+        self.timer = wx.Timer(self)
+        root = wx.BoxSizer(wx.VERTICAL)
+        self.status = wx.StaticText(self, label="Reading iCloud contacts. Please wait.")
+        root.Add(self.status, 0, wx.ALL, 12)
+        self.cancel = wx.Button(self, wx.ID_CANCEL, "Cancel backup")
+        root.Add(self.cancel, 0, wx.ALL | wx.ALIGN_RIGHT, 12)
+        self.SetSizerAndFit(root)
+        self.Bind(wx.EVT_BUTTON, self.on_cancel, self.cancel)
+        self.Bind(wx.EVT_CLOSE, self.on_cancel)
+        self.Bind(wx.EVT_TIMER, self.on_finish, self.timer)
+
+        def run():
+            try:
+                return icloud_contacts.backup_contacts(client, destination, self.cancelled.is_set)
+            finally:
+                client.close()
+
+        self.future = self.executor.submit(run)
+        self.timer.Start(100)
+        self.cancel.SetFocus()
+
+    def on_cancel(self, _event):
+        self.cancelled.set()
+        self.cancel.Disable()
+        self.status.SetLabel("Cancelling. Waiting for the current request to finish.")
+        self.Layout()
+
+    def on_finish(self, _event):
+        if not self.future.done():
+            return
+        from . import icloud_calendar, icloud_contacts
+
+        self.timer.Stop()
+        self.executor.shutdown(wait=False)
+        try:
+            count = self.future.result()
+        except (icloud_contacts.ContactsError, icloud_calendar.ICloudError) as exc:
+            wx.MessageBox(str(exc), "Back Up iCloud Contacts", wx.OK | wx.ICON_INFORMATION, self)
+        except Exception:  # noqa: BLE001 - never expose network details or contact data
+            wx.MessageBox("The backup did not complete normally. Check your connection and the "
+                          "chosen location before retrying; a backup file may already exist.",
+                          "Back Up iCloud Contacts", wx.OK | wx.ICON_ERROR, self)
+        else:
+            wx.MessageBox(f"Saved {count} contact card(s). Keep the backup private.",
+                          "Back Up iCloud Contacts", wx.OK | wx.ICON_INFORMATION, self)
+        self.EndModal(wx.ID_OK)
+
+
+def backup_icloud_contacts(parent: wx.Window) -> None:
+    """Choose a private destination and export the saved iCloud account's contacts."""
+    from . import icloud_calendar
+    from .confirmations import confirm
+    from .icloud_account import ICloudAccountError, account_for_window
+
+    if not confirm(parent, "backup-icloud-contacts",
+        "This backup contains private contact details and is not encrypted. "
+        "It combines all iCloud address books into one vCard file. Continue?",
+        "Back Up iCloud Contacts",
+    ):
+        return
+    try:
+        account = account_for_window(parent)
+    except ICloudAccountError as exc:
+        wx.MessageBox(str(exc), "Back Up iCloud Contacts", wx.OK | wx.ICON_ERROR, parent)
+        return
+    if account and account["password"]:
+        email, password = account["email"], account["password"]
+    else:
+        with ContactsSignInDialog(parent, account) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            email, password = dialog.email.GetValue(), dialog.password.GetValue()
+            dialog.password.Clear()
+    with wx.FileDialog(parent, "Save iCloud contacts backup",
+                       wildcard="vCard files (*.vcf)|*.vcf",
+                       defaultFile="icloud-contacts.vcf", style=wx.FD_SAVE) as dialog:
+        if dialog.ShowModal() != wx.ID_OK:
+            return
+        destination = Path(dialog.GetPath())
+    try:
+        client = icloud_calendar.create_client(email, password)
+    except icloud_calendar.ICloudError as exc:
+        wx.MessageBox(str(exc), "Back Up iCloud Contacts", wx.OK | wx.ICON_ERROR, parent)
+        return
+    finally:
+        password = ""
+    with ContactsBackupDialog(parent, client, destination) as dialog:
+        dialog.ShowModal()

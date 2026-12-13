@@ -1,9 +1,10 @@
-"""Build unsigned Windows one-folder, portable ZIP and optional installer."""
+"""Build Windows one-folder, portable ZIP and optional installer."""
 
 import argparse
 import ast
 import importlib.metadata
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -12,13 +13,22 @@ from pathlib import Path
 
 WINDOWS = Path(__file__).resolve().parents[1]
 PACKAGING = Path(__file__).resolve().parent
+DOCUMENTATION = WINDOWS if (WINDOWS / "USER-GUIDE.md").is_file() else WINDOWS.parent / "docs" / "windows"
 NAME = "Perspective Meetings"
 MARKER = "perspective-meetings.portable"
 
 
+def copy_documentation(application):
+    for filename in ("USER-GUIDE.md", "WHATS-NEW.md", "RELEASE-NOTES.md", "CHANGELOG.md"):
+        shutil.copy2(DOCUMENTATION / filename, application / filename)
+    (application / "packaging").mkdir()
+    shutil.copy2(DOCUMENTATION / "packaging" / "README.md",
+                 application / "packaging" / "README.md")
+
+
 def require_licenses(destination, analysis_path):
     destination.mkdir()
-    shutil.copy2(WINDOWS.parent / "LICENSE", destination / "Perspective-Meetings-MIT.txt")
+    shutil.copy2(WINDOWS / "LICENSE", destination / "Perspective-Meetings-MIT.txt")
     python_license = Path(sys.base_prefix) / "LICENSE.txt"
     if not python_license.is_file():
         raise RuntimeError(f"Python license not found: {python_license}")
@@ -63,6 +73,8 @@ def main():
                         help="new, nonexistent output directory")
     parser.add_argument("--installer", action="store_true", help="also compile Inno Setup installer")
     parser.add_argument("--iscc", help="path to ISCC.exe (defaults to PATH)")
+    parser.add_argument("--signer", type=Path,
+                        help="QUILL code_signing.py for a fail-closed signed build")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("A Windows Python interpreter is required.")
@@ -89,6 +101,9 @@ def main():
     iscc = args.iscc or shutil.which("ISCC.exe")
     if args.installer and (not iscc or not Path(iscc).is_file()):
         parser.error("Inno Setup ISCC.exe is required; pass --iscc or add it to PATH.")
+    signer = args.signer.resolve() if args.signer else None
+    if signer and not signer.is_file():
+        parser.error(f"Signing script not found: {signer}")
     output = args.output.resolve()
     if output.exists():
         parser.error(f"Output already exists; choose a fresh directory: {output}")
@@ -121,10 +136,22 @@ def main():
     for asset in asset_files:
         shutil.copy2(asset, application / "assets" / asset.name)
     require_licenses(application / "licenses", output / "work" / NAME / "Analysis-00.toc")
-    for filename in ("USER-GUIDE.md", "WHATS-NEW.md", "RELEASE-NOTES.md"):
-        shutil.copy2(WINDOWS / filename, application / filename)
-    (application / "packaging").mkdir()
-    shutil.copy2(PACKAGING / "README.md", application / "packaging" / "README.md")
+    copy_documentation(application)
+
+    sign_env = os.environ.copy()
+    sign_env.update(QUILL_SIGN_VERSION=app_version, QUILL_SIGN_DEV="0",
+                    QUILL_SIGN_REQUIRED="1")
+    if signer:
+        subprocess.run([sys.executable, str(signer), "sign-tree", str(application)],
+                       check=True, cwd=WINDOWS, env=sign_env)
+        binaries = sorted(p for p in application.rglob("*")
+                          if p.is_file() and p.suffix.lower() in {".exe", ".dll"})
+        if application / f"{NAME}.exe" not in binaries:
+            raise RuntimeError("The application executable is missing after signing.")
+        for offset in range(0, len(binaries), 20):
+            subprocess.run([sys.executable, str(signer), "verify",
+                            *(str(path) for path in binaries[offset:offset + 20])],
+                           check=True, cwd=WINDOWS, env=sign_env)
 
     portable_root = output / "portable"
     portable_app = portable_root / NAME
@@ -135,17 +162,29 @@ def main():
         "Private local data is stored here. Back up this folder securely before upgrading.\n",
         encoding="utf-8",
     )
-    archive = output / f"Perspective-Meetings-{app_version}-portable-UNSIGNED.zip"
+    qualifier = "" if signer else "-UNSIGNED"
+    archive = output / f"Perspective-Meetings-{app_version}-portable{qualifier}.zip"
     with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as zf:
         for item in sorted(portable_app.rglob("*")):
             if item.is_file():
                 zf.write(item, item.relative_to(portable_root))
     if args.installer:
-        subprocess.run([
+        inno_command = [
             str(iscc), f"/DAppSource={application}", f"/DAppVersion={app_version}",
-            f"/DOutputDir={output}", str(PACKAGING / "installer.iss"),
-        ], check=True, cwd=WINDOWS)
-    print(f"Unsigned build artifacts: {output}")
+            f"/DOutputDir={output}",
+        ]
+        if signer:
+            inno_command.extend([
+                "/DSign",
+                f"/Squilltrusted=$q{sys.executable}$q $q{signer}$q sign $f",
+            ])
+        inno_command.append(str(PACKAGING / "installer.iss"))
+        subprocess.run(inno_command, check=True, cwd=WINDOWS, env=sign_env)
+        if signer:
+            installer = output / f"Perspective-Meetings-{app_version}-setup.exe"
+            subprocess.run([sys.executable, str(signer), "verify", str(installer)],
+                           check=True, cwd=WINDOWS, env=sign_env)
+    print(f"{'Signed' if signer else 'Unsigned'} build artifacts: {output}")
 
 
 if __name__ == "__main__":

@@ -74,7 +74,7 @@ def create_ical(title, start_text, end_text, zone_name, repeat, interval, count,
         raise ICloudError("Enter a valid meeting link or leave it blank.")
     people = _validate_participants(participants)
     if send_invitations and (not people or not organizer):
-        raise ICloudError("Invitations require selected contacts and a supported organizer address.")
+        raise ICloudError("Invitations require recipients and a supported organizer address.")
     if organizer and not send_invitations:
         raise ICloudError("An organizer is only used when sending invitations.")
     start, end, interval, count = event_times(
@@ -117,16 +117,16 @@ def create_ical(title, start_text, end_text, zone_name, repeat, interval, count,
 
 def _validate_participants(participants):
     if len(participants) > 100:
-        raise ICloudError("Select no more than 100 contacts.")
+        raise ICloudError("Choose no more than 100 recipients.")
     result, seen = [], set()
     for participant in participants:
         if (not isinstance(participant, (tuple, list)) or len(participant) != 2
                 or not all(isinstance(value, str) for value in participant)):
-            raise ICloudError("A selected contact is invalid.")
+            raise ICloudError("A recipient is invalid.")
         name, address = (value.strip() for value in participant)
         if (not name or any(ord(char) < 32 or ord(char) == 127 for char in name)
                 or not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", address)):
-            raise ICloudError("A selected contact needs a name and a valid email address.")
+            raise ICloudError("A recipient needs a name and a valid email address.")
         if address.casefold() not in seen:
             result.append((name, address))
             seen.add(address.casefold())
@@ -140,7 +140,7 @@ def create_meeting_event(calendar, principal, values, participants, meeting_url,
         if not confirmed_invitations:
             raise ICloudError("Confirm sending invitations separately before creating the event.")
         if not participants:
-            raise ICloudError("Select at least one contact before sending invitations.")
+            raise ICloudError("Add at least one recipient before sending invitations.")
         response = calendar.client.request(str(calendar.url), "OPTIONS")
         capabilities = response.headers.get("DAV", "")
         if response.status not in (200, 204) or "calendar-auto-schedule" not in {

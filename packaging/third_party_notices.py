@@ -47,7 +47,8 @@ class NativeComponent:
     version: str = ""  # fallback when the file carries no version resource
     note: str = ""
     source: str = ""
-    # Read the version from pillow_heif's LICENSES_bundled.txt ("tree/v1.2.3").
+    # The version pi-heif reports at run time (its LICENSES_bundled.txt is stale),
+    # else the one in LICENSES_bundled.txt ("tree/v1.2.3").
     bundled_version: bool = False
     # Take the version from this distribution's folder in the licenses folder
     # (for files whose version resource is not the component's own version).
@@ -100,58 +101,36 @@ NATIVE_COMPONENTS: tuple[NativeComponent, ...] = (
         "NVDA Controller Client", "LGPL-2.1-only", ("nvdaControllerClient*.dll",),
         ("accessible-output2-*/nvdaControllerClient-LGPL-2.1.txt",
          "prismatoid-*/**/nvdaController/lgpl-2.1.txt"),
-        note="Shipped by accessible_output2 as a separate, replaceable DLL.",
-        source="https://github.com/nvaccess/nvda/tree/master/extras/controllerClient"),
-    NativeComponent(
-        "Dolphin screen reader API client (dolapi.dll)", "LicenseRef-Proprietary",
-        ("dolapi.dll",),
-        note="Copyright Dolphin Oceanic Ltd. Shipped by accessible_output2; no licence "
-             "text was found."),
-    NativeComponent(
-        "System Access API client (SAAPI32.dll)", "LicenseRef-Proprietary",
-        ("SAAPI32.dll",),
-        note="Serotek System Access. Shipped by accessible_output2; no licence text "
-             "was found."),
-    NativeComponent(
-        "PC-Talker API client (PCTKUSR.dll)", "LicenseRef-Proprietary",
-        ("PCTKUSR*.dll",),
-        note="Copyright Kochi System Development, Inc. Shipped by accessible_output2; "
-             "no licence text was found."),
-    NativeComponent(
-        "ZDSR API client (ZDSRAPI.dll)", "LicenseRef-Proprietary", ("ZDSRAPI*.dll",),
-        note="Copyright ZDSR.COM. Shipped by accessible_output2; no licence text was "
-             "found."),
+        note="Shipped by accessible_output2 as a separate, replaceable DLL (64-bit only). "
+             "Its source is in the LGPL sources ZIP (see the start of this file).",
+        source="https://github.com/nvaccess/nvda"),
     NativeComponent(
         "libheif", "LGPL-3.0-or-later", ("libheif*.dll",),
-        ("pillow_heif-*/**/LICENSES_bundled.txt", "recurring-ical-events-*/**/LICENSE"),
-        note="Bundled by the pillow_heif wheel as a separate DLL.",
+        ("pi_heif-*/**/LICENSES_bundled.txt", "recurring-ical-events-*/**/LICENSE"),
+        note="Bundled by the pi-heif wheel as a separate, replaceable DLL. Its source and "
+             "build recipe are in the LGPL sources ZIP (see the start of this file).",
         source="https://github.com/strukturag/libheif", bundled_version=True),
     NativeComponent(
         "libde265", "LGPL-3.0-or-later", ("libde265*.dll",),
-        ("pillow_heif-*/**/LICENSES_bundled.txt", "recurring-ical-events-*/**/LICENSE"),
-        note="Bundled by the pillow_heif wheel as a separate DLL.",
+        ("pi_heif-*/**/LICENSES_bundled.txt", "recurring-ical-events-*/**/LICENSE"),
+        note="Bundled by the pi-heif wheel as a separate, replaceable DLL. Its source and "
+             "build recipe are in the LGPL sources ZIP (see the start of this file).",
         source="https://github.com/strukturag/libde265", bundled_version=True),
-    NativeComponent(
-        "x265", "GPL-2.0-or-later", ("libx265*.dll",),
-        ("pillow_heif-*/**/LICENSES_bundled.txt", "pyinstaller-*/**/COPYING.txt"),
-        note="HEVC encoder bundled by the pillow_heif wheel; libheif links to it.",
-        source="https://github.com/Multicorewareinc/x265", bundled_version=True),
     NativeComponent(
         "MinGW-w64 runtime (libgcc, libstdc++, libwinpthread)",
         "GPL-3.0-or-later WITH GCC-exception-3.1 AND MIT",
         ("libgcc_s_seh-*.dll", "libstdc++-*.dll", "libwinpthread-*.dll"),
-        ("pillow_heif-*/**/LICENSES_bundled.txt",),
-        note="Bundled by the pillow_heif wheel.",
+        ("MinGW-w64-*.txt",),
+        note="Bundled by the pi-heif wheel.",
         source="https://sourceforge.net/p/mingw-w64/mingw-w64/"),
-    NativeComponent(
-        "OpenBLAS (with LAPACK and the GCC runtime)",
-        "BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1",
-        ("libscipy_openblas*.dll",), ("numpy-*/**/LICENSE.txt",),
-        note="Bundled by the numpy wheel.", source="https://github.com/OpenMathLib/OpenBLAS"),
     NativeComponent(
         "libxml2, libxslt, libiconv and zlib (statically linked in lxml)",
         "MIT AND LGPL-2.1-or-later AND Zlib", ("etree.cp*.pyd",),
-        ("lxml-*/**/LICENSES.txt",), source="https://lxml.de/"),
+        ("lxml-*/**/LICENSES.txt",),
+        note="libiconv (LGPL-2.1) is statically linked into lxml's etree extension, itself "
+             "a separate file built from public sources (https://github.com/lxml/lxml) that "
+             "can be replaced.",
+        source="https://lxml.de/"),
     NativeComponent(
         "wxWidgets", "LGPL-2.0-or-later WITH WxWindows-exception-3.1", ("wx*u_*.dll",),
         ("wxPython-*/**/LICENSE.txt",), source="https://github.com/wxWidgets/wxWidgets"),
@@ -170,8 +149,9 @@ DISTRIBUTION_NOTES = {
     for name in ("caldav", "calendaring-config", "icalendar-searcher")
 }
 DISTRIBUTION_NOTES.update({
-    "pillow-heif": "Its own code is BSD-3-Clause; its binary wheel bundles libheif and "
-                   "libde265 (LGPL-3.0) and x265 (GPL-2.0), listed under native components.",
+    "pi-heif": "Its own code is BSD-3-Clause; its binary wheel bundles libheif and "
+               "libde265 (LGPL-3.0), listed under native components. It decodes only: "
+               "it carries no HEVC encoder.",
     "pyinstaller": "Only the bootloader ships (see native components).",
     "prismatoid": "Includes prism.dll; MPL-2.0 source: https://github.com/ethindp/prism",
     "certifi": "MPL-2.0 source: https://github.com/certifi/python-certifi",
@@ -306,8 +286,30 @@ def collected_distributions(licenses_dir: Path) -> list[Entry]:
     return entries
 
 
+def _runtime_heif_version(licenses_dir: Path, name: str) -> str:
+    """libheif / libde265 version from the installed pi-heif, if it is the bundled one."""
+    try:
+        import importlib.metadata
+
+        installed = importlib.metadata.version("pi_heif")
+        if not (licenses_dir / f"pi_heif-{installed}").is_dir():
+            return ""
+        import pi_heif
+
+        info = pi_heif.libheif_info()
+    except Exception:  # noqa: BLE001 - not installed here
+        return ""
+    if name == "libheif":
+        return str(info.get("libheif", ""))
+    match = re.search(r"version ([0-9][0-9.]*)", str(info.get("decoders", {}).get(name, "")))
+    return match.group(1) if match else ""
+
+
 def _bundled_version(licenses_dir: Path, name: str) -> str:
-    for listing in licenses_dir.glob("pillow_heif-*/**/LICENSES_bundled.txt"):
+    runtime = _runtime_heif_version(licenses_dir, name)
+    if runtime:
+        return runtime
+    for listing in licenses_dir.glob("pi_heif-*/**/LICENSES_bundled.txt"):
         text = listing.read_text(encoding="utf-8", errors="replace")
         block = re.search(rf"^Name:\s*{re.escape(name)}\s*$(.*?)(?=^Name:|\Z)", text,
                           re.MULTILINE | re.DOTALL | re.IGNORECASE)
@@ -351,7 +353,25 @@ def native_components(application: Path, licenses_dir: Path,
     return entries
 
 
+def _app_version() -> str:
+    import ast
+
+    tree = ast.parse((REPOSITORY / "perspective_meetings" / "__init__.py").read_text(
+        encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "__version__"
+                for target in node.targets):
+            return str(ast.literal_eval(node.value))
+    return ""
+
+
+def lgpl_sources_name(version: str) -> str:
+    return f"Perspective-Meetings-{version}-lgpl-sources.zip"
+
+
 def _header(application_name: str) -> list[str]:
+    version = _app_version()
     return [
         (f"{application_name} is licensed under the MIT License; its text is in "
         f"licenses/{PROJECT_LICENSE}."),
@@ -360,6 +380,14 @@ def _header(application_name: str) -> list[str]:
         "component remains under its own licence, which neither changes nor is changed by "
         "the MIT License of Perspective Meetings. The full licence texts are in the "
         "licenses folder beside the application."),
+        "",
+        ("Source code for the LGPL libraries (the NVDA Controller Client, libheif and "
+        f"libde265) is in {lgpl_sources_name(version)}, published with this release at "
+        "https://github.com/Community-Access/perspective-meetings-windows/releases/tag/"
+        f"v{version} . If it is ever unavailable, write to support@community-access.org "
+        "and the same source will be sent to you, for at least three years after this "
+        "release. The LGPL Python modules recurring-ical-events and x_wr_timezone are "
+        "shipped as their own .py source files in _internal."),
     ]
 
 

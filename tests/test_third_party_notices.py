@@ -37,8 +37,8 @@ def application(tmp_path):
     _write(internal / "_brotli.cp314-win_amd64.pyd")  # not a stdlib extension
     _write(internal / "VCRUNTIME140.dll")
     _write(internal / "accessible_output2" / "lib" / "nvdaControllerClient64.dll")
-    _write(internal / "accessible_output2" / "lib" / "dolapi.dll")
-    _write(internal / "libx265-217-abc.dll")
+    _write(internal / "libde265-0-abc.dll")
+    _write(internal / "libwinpthread-1-abc.dll")
     licenses = app / "licenses"
     _write(licenses / "Perspective-Meetings-MIT.txt", "MIT License")
     _write(licenses / "Python-LICENSE.txt", "PSF")
@@ -52,10 +52,11 @@ def application(tmp_path):
     _write(licenses / "dnspython-2.9.0" / "LICENSE-SPDX.txt", "dnspython 2.9.0\nLicense: ISC\n")
     _write(licenses / "pyinstaller-6.22.3" / "pyinstaller-6.22.3.dist-info" / "licenses"
            / "COPYING.txt", "GPL")
-    _write(licenses / "pillow_heif-1.8.1" / "pillow_heif-1.8.1.dist-info" / "licenses"
+    _write(licenses / "MinGW-w64-winpthreads.txt", "Permission is hereby granted")
+    _write(licenses / "pi_heif-0.0.1" / "pi_heif-0.0.1.dist-info" / "licenses"
            / "LICENSES_bundled.txt",
-           "Name: libheif\nLicense: LGPLv3\n  Source code: https://github.com/x/libheif/tree/v1.23.6\n"
-           "\nName: x265\nLicense: GPLv2\n  Source code: https://github.com/x/x265/tree/4.3\n")
+           "Name: libheif\nLicense: LGPLv3\n  Source code: https://github.com/x/libheif/tree/v1.18.1\n"
+           "\nName: libde265\nLicense: LGPLv3\n  Source code: https://github.com/x/libde265/tree/v1.0.15\n")
     return app
 
 
@@ -66,13 +67,18 @@ def test_writes_notice_with_header_and_every_component(notices, application):
     assert text.startswith("THIRD-PARTY NOTICES")
     assert "MIT License" in text and "licenses/Perspective-Meetings-MIT.txt" in text
     for name in ("caldav 3.7.0", "dnspython 2.9.0", "accessible-output2 0.17",
-                 "NVDA Controller Client", "Dolphin screen reader API client", "x265 4.3",
+                 "NVDA Controller Client", "libde265 1.0.15",
                  "Microsoft Visual C++ runtime", "Python runtime",
                  "PyInstaller bootloader 6.22.3"):
         assert name in text, name
     # The project's own licence is the header, never a third-party component.
     assert "Perspective-Meetings-MIT.txt\n  Licence" not in text
     assert b"\r\n" in target.read_bytes()  # Notepad-friendly line endings
+    # Where the LGPL sources are, and the written offer.
+    assert "Perspective-Meetings-2.1.0-lgpl-sources.zip" in text
+    assert "releases/tag/v2.1.0" in text and "support@community-access.org" in text
+    for gone in ("dolapi", "SAAPI32", "PCTKUSR", "ZDSRAPI", "x265", "OpenBLAS"):
+        assert gone not in text, gone
 
 
 def test_curated_component_absent_from_build_is_omitted(notices, application):
@@ -80,7 +86,7 @@ def test_curated_component_absent_from_build_is_omitted(notices, application):
     names = {entry.name for entry in native}
     assert "libheif" not in names  # no libheif DLL in this fake build
     assert "SQLite" not in names
-    assert "x265" in names
+    assert "libde265" in names
 
 
 def test_native_entry_files_and_licence_text(notices, application):
@@ -88,8 +94,12 @@ def test_native_entry_files_and_licence_text(notices, application):
     nvda = native["NVDA Controller Client"]
     assert nvda.files == ["_internal/accessible_output2/lib/nvdaControllerClient64.dll"]
     assert nvda.licence_text == ["licenses/accessible-output2-0.17/nvdaControllerClient-LGPL-2.1.txt"]
-    assert native["Dolphin screen reader API client (dolapi.dll)"].licence == "LicenseRef-Proprietary"
-    assert native["x265"].version == "4.3"  # read from LICENSES_bundled.txt
+    assert native["libde265"].version == "1.0.15"  # read from LICENSES_bundled.txt
+    assert "LGPL sources ZIP" in native["libde265"].note
+    mingw = native["MinGW-w64 runtime (libgcc, libstdc++, libwinpthread)"]
+    assert mingw.licence_text == ["licenses/MinGW-w64-winpthreads.txt"]
+    lxml = next(c for c in notices.NATIVE_COMPONENTS if c.name.startswith("libxml2"))
+    assert "libiconv" in lxml.note
     python = native["Python runtime"]
     assert "_internal/_brotli.cp314-win_amd64.pyd" not in python.files
     assert python.licence_text == ["licenses/Python-LICENSE.txt"]
@@ -120,3 +130,13 @@ def test_markdown_cli_regenerates_static_copy(notices, application, tmp_path):
 def test_missing_licenses_folder_is_an_error(notices, tmp_path):
     with pytest.raises(FileNotFoundError):
         notices.write_third_party_notices(tmp_path, tmp_path / "licenses")
+
+
+def test_heif_versions_come_from_the_bundled_pi_heif_when_installed(notices, tmp_path):
+    pi_heif = pytest.importorskip("pi_heif")
+    import importlib.metadata
+    licenses = tmp_path / "licenses"
+    (licenses / f"pi_heif-{importlib.metadata.version('pi_heif')}").mkdir(parents=True)
+    # pi-heif's LICENSES_bundled.txt still names libheif 1.18.1; the DLL is newer.
+    assert notices._bundled_version(licenses, "libheif") == pi_heif.libheif_info()["libheif"]
+    assert notices._bundled_version(licenses, "libde265")

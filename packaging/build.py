@@ -21,6 +21,48 @@ MARKER = "perspective-meetings.portable"
 SPEECH_MODULES = ("prism", "accessible_output2", "libloader", "platform_utils", "comtypes")
 SPEECH_DISTRIBUTIONS = ("prismatoid", "accessible_output2", "libloader", "platform-utils",
                         "comtypes")
+# Code the analysis drags in through optional imports and that the app never
+# runs (docs/licences-review-2.1.md, "Bundled but unused"). Each was checked by
+# the frozen self-check and the test suite before it was left out.
+EXCLUDED_MODULES = (
+    "numpy", "threadpoolctl", "psutil",  # optional in Pillow, comtypes and pytest
+    "pytest", "_pytest", "pluggy", "iniconfig", "py", "tests",  # test packages
+    "recurring_ical_events.test", "comtypes.test",
+    "pythonnet", "clr", "clr_loader", "pyreadline3", "readline",  # pdb's readline
+    "setuptools", "pkg_resources", "_distutils_hack", "wheel",  # PyInstaller hook
+    "rich", "pygments", "markdown_it", "mdurl", "click",  # httpx2's command line
+    "werkzeug",  # websockets' router
+    "tkinter", "_tkinter", "PIL._imagingtk", "PIL.ImageTk",
+    # Still installed beside pi-heif on build machines: never bundle the
+    # pillow-heif build, which carries the x265 encoder (GPL-2.0).
+    "pillow_heif", "_pillow_heif",
+)
+# Files a release must not carry (docs/licences-review-2.1.md): reader client
+# DLLs with no redistribution grant, the 32-bit NVDA client a 64-bit app never
+# loads, and x265.
+FORBIDDEN_FILES = ("dolapi.dll", "SAAPI32.dll", "PCTKUSR*.dll", "ZDSRAPI*.dll",
+                   "nvdaControllerClient32.dll", "libx265*.dll", "_pillow_heif*.pyd")
+# LGPL-3.0 Python code that must ship as plain, replaceable .py files.
+REPLACEABLE_SOURCES = ("recurring_ical_events/__init__.py", "x_wr_timezone.py")
+
+
+def check_release_contents(application):
+    """Fail the build if it carries a forbidden file or an excluded package, or
+    if the LGPL Python modules were compiled into the archive."""
+    internal = application / "_internal"
+    found = sorted({str(path.relative_to(application)) for pattern in FORBIDDEN_FILES
+                    for path in application.rglob(pattern)})
+    found += sorted(str(path.relative_to(application)) for name in EXCLUDED_MODULES
+                    if "." not in name
+                    for path in (internal / name, internal / f"{name}.py",
+                                 internal / f"{name}.pyc") if path.exists())
+    if found:
+        raise RuntimeError("The build carries files it must not ship: " + ", ".join(found))
+    missing = [name for name in REPLACEABLE_SOURCES if not (internal / name).is_file()]
+    if missing:
+        raise RuntimeError("LGPL modules are not shipped as .py files: " + ", ".join(missing))
+    if not (internal / "accessible_output2" / "lib" / "nvdaControllerClient64.dll").is_file():
+        raise RuntimeError("The NVDA controller client is missing from the build.")
 
 
 def add_speech_license_notes(destination):
@@ -48,12 +90,20 @@ def copy_documentation(application):
                  application / "packaging" / "README.md")
 
 
-def _installed(name):
-    try:
-        importlib.metadata.distribution(name)
-    except importlib.metadata.PackageNotFoundError:
-        return False
-    return True
+# Namespace packages several distributions share: a distribution's licence is
+# collected only if one of its own modules ships.
+NAMESPACE_PACKAGES = ("google",)
+
+
+def _ships_from(distribution, namespace, module_paths):
+    """True when *distribution* provides a module under *namespace* that ships."""
+    own = set()
+    for item in importlib.metadata.distribution(distribution).files or []:
+        parts = item.parts
+        if len(parts) >= 2 and parts[0] == namespace and item.suffix == ".py":
+            own.add(f"{namespace}.{parts[1].removesuffix('.py')}")
+    return any(path == name or path.startswith(name + ".") for path in module_paths
+               for name in own)
 
 
 def require_licenses(destination, analysis_path):
@@ -63,22 +113,28 @@ def require_licenses(destination, analysis_path):
     if not python_license.is_file():
         raise RuntimeError(f"Python license not found: {python_license}")
     shutil.copy2(python_license, destination / "Python-LICENSE.txt")
+    # Licence texts for native files that come without one (the MinGW-w64 runtime
+    # bundled by pi-heif); see packaging/licenses.
+    for text in sorted((PACKAGING / "licenses").glob("*.txt")):
+        shutil.copy2(text, destination / text.name)
     analysis = ast.literal_eval(analysis_path.read_text(encoding="utf-8"))
-    module_names = {
-        entry[0].split(".")[0]
+    # Extension modules are named with backslashes ("tomli\_parser"), so split on both.
+    module_paths = {
+        entry[0].replace("\\", ".")
         for section in analysis if isinstance(section, list)
         for entry in section
         if isinstance(entry, tuple) and len(entry) >= 3 and isinstance(entry[0], str)
     }
+    module_names = {path.split(".")[0] for path in module_paths}
     distribution_map = importlib.metadata.packages_distributions()
-    packages = {"wxPython", "numpy", "PyInstaller", "altgraph", "pyinstaller-hooks-contrib",
-                *SPEECH_DISTRIBUTIONS}
-    # Shipped by PyInstaller's setuptools runtime hook without appearing under its
-    # own name in the analysis, so its licence was missed in 2.1.0's first build.
-    packages.update(name for name in ("tomli",) if _installed(name))
-    packages.update(
-        name for module in module_names for name in distribution_map.get(module, [])
-    )
+    # Only what ships: the PyInstaller bootloader is the exe; altgraph and the
+    # hooks are build tools and are not distributed.
+    packages = {"wxPython", "PyInstaller", *SPEECH_DISTRIBUTIONS}
+    for module in module_names:
+        for name in distribution_map.get(module, []):
+            if module in NAMESPACE_PACKAGES and not _ships_from(name, module, module_paths):
+                continue  # e.g. google-cloud-*: same "google" namespace, not bundled
+            packages.add(name)
     for package in sorted(packages):
         # The project license is already copied above, including for editable installs.
         if package.lower().replace("_", "-") == "perspective-meetings-windows":
@@ -156,8 +212,10 @@ def main():
         parser.error("A Windows Python interpreter is required.")
     if importlib.util.find_spec("PyInstaller") is None:
         parser.error("PyInstaller is missing from this Python environment.")
-    if importlib.util.find_spec("wx") is None or importlib.util.find_spec("numpy") is None:
-        parser.error("wxPython and numpy must be installed in this Python environment.")
+    if importlib.util.find_spec("wx") is None:
+        parser.error("wxPython must be installed in this Python environment.")
+    if importlib.util.find_spec("pi_heif") is None:
+        parser.error("pi-heif is required to package HEIC contact photos.")
     if importlib.util.find_spec("tzdata") is None:
         parser.error("tzdata is required to package calendar time-zone support.")
     if any(importlib.util.find_spec(name) is None for name in ("msal", "requests", "win32crypt")):
@@ -207,15 +265,16 @@ def main():
         "--version-file", str(version_file),
         "--distpath", str(output / "dist"), "--workpath", str(output / "work"),
         "--specpath", str(output / "work"), "--collect-all", "tzdata",
+        "--additional-hooks-dir", str(PACKAGING / "hooks"),
         "--collect-submodules", "caldav", "--collect-submodules", "niquests",
         "--collect-submodules", "recurring_ical_events",
-        # Speech bridges, collected as QUILL's builds do: Prism's native library
-        # and cffi module (prism/_native), and accessible_output2's reader DLLs,
-        # which it loads from _MEIPASS/accessible_output2/lib when frozen.
+        # Speech bridges: Prism's native library and cffi module (prism/_native),
+        # and accessible_output2 with only the NVDA client DLL (hooks/), which it
+        # loads from _MEIPASS/accessible_output2/lib when frozen.
         "--collect-all", "prism", "--copy-metadata", "prismatoid",
         "--hidden-import", "_cffi_backend",
         "--add-binary", f"{prism_native / '_prism_cffi.pyd'};prism/_native",
-        "--collect-all", "accessible_output2",
+        "--collect-submodules", "accessible_output2", "--copy-metadata", "accessible_output2",
         "--collect-submodules", "libloader", "--collect-submodules", "platform_utils",
         # comtypes, including the UIAutomationCore wrappers in comtypes.gen.
         "--collect-submodules", "comtypes",
@@ -234,11 +293,14 @@ def main():
     for package in ("urllib3_future", "jh2", "qh3", "wassima"):
         if importlib.util.find_spec(package) is not None:
             command.extend(["--collect-all", package])
+    for module in EXCLUDED_MODULES:
+        command.extend(["--exclude-module", module])
     for asset in asset_files:
         command.extend(["--add-data", f"{asset};perspective_meetings\\assets"])
     command.append(str(PACKAGING / "launcher.py"))
     subprocess.run(command, check=True, cwd=WINDOWS)
     application = output / "dist" / NAME
+    check_release_contents(application)
     (application / "assets").mkdir()
     for asset in asset_files:
         shutil.copy2(asset, application / "assets" / asset.name)
@@ -255,16 +317,15 @@ def main():
     sign_env.update(QUILL_SIGN_VERSION=app_version, QUILL_SIGN_DEV="0",
                     QUILL_SIGN_REQUIRED="1")
     if signer:
-        subprocess.run([sys.executable, str(signer), "sign-tree", str(application)],
+        # Only our own file carries our signature. Every other DLL and .pyd is a
+        # vendor's and ships as its maker left it: signed by them or unsigned.
+        executable = application / f"{NAME}.exe"
+        if not executable.is_file():
+            raise RuntimeError("The application executable is missing before signing.")
+        subprocess.run([sys.executable, str(signer), "sign", str(executable)],
                        check=True, cwd=WINDOWS, env=sign_env)
-        binaries = sorted(p for p in application.rglob("*")
-                          if p.is_file() and p.suffix.lower() in {".exe", ".dll"})
-        if application / f"{NAME}.exe" not in binaries:
-            raise RuntimeError("The application executable is missing after signing.")
-        for offset in range(0, len(binaries), 20):
-            subprocess.run([sys.executable, str(signer), "verify",
-                            *(str(path) for path in binaries[offset:offset + 20])],
-                           check=True, cwd=WINDOWS, env=sign_env)
+        subprocess.run([sys.executable, str(signer), "verify", str(executable)],
+                       check=True, cwd=WINDOWS, env=sign_env)
 
     portable_root = output / "portable"
     portable_app = portable_root / NAME

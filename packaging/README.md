@@ -18,10 +18,11 @@ itself.
 
 ## Prerequisites and build
 
-Use Windows with a supported Python (3.10 or later), wxPython, its numpy
-dependency, tzdata, msal, requests, pywin32, google-auth, caldav, icalendar,
-recurring-ical-events, vobject, PyInstaller and their dependencies in the **same**
-environment. Install or provision them separately; this script never downloads
+Use Windows with a supported Python (3.10 or later), wxPython, pi-heif, tzdata,
+msal, requests, pywin32, google-auth, caldav, icalendar, recurring-ical-events,
+vobject, cryptography, prismatoid, accessible_output2, comtypes, PyInstaller and
+their dependencies in the **same** environment (`packaging\constraints.txt`
+lists the versions the release is built with). Install or provision them separately; this script never downloads
 anything. For an installer, install Inno Setup 6 separately and put `ISCC.exe`
 on PATH or pass its full path. The Python and package distributions must include
 their license files. Pin and audit exact versions for a release; the project
@@ -43,7 +44,10 @@ Run the first command for the portable and one-folder development builds.
 Run the second only if you also need an installer and have Inno Setup at
 the supplied path; adjust that path for your machine. The third uses the
 existing QUILL signer and requires an authorized Azure Trusted Signing
-credential and its toolchain. It fails if signing or verification fails.
+credential and its toolchain. It signs only Perspective Meetings' own files
+(the executable, then the installer and its uninstaller); every other DLL keeps
+its maker's signature or ships unsigned. It fails if signing or verification
+fails.
 Use separate, new
 output directories as shown. If a command reports a missing dependency or
 license, correct the named prerequisite in the same Python environment and
@@ -54,13 +58,18 @@ are missing and never removes or overwrites an existing output. It produces a
 PyInstaller one-folder build in `dist\Perspective Meetings`, a self-contained
 portable ZIP, and, when requested, a per-user Inno Setup installer. Files under
 `work` and `portable` are build intermediates. License notices for the app,
-Python, wxPython, numpy, PyInstaller and distributions detected in PyInstaller's
-analysis are included with both editions. Build in an isolated environment to
+Python, wxPython, PyInstaller and distributions detected in PyInstaller's
+analysis are included with both editions. The build stops if it would ship a
+file it must not (`FORBIDDEN_FILES` in `build.py`: reader client DLLs with no
+redistribution grant, x265) or code the app never runs (`EXCLUDED_MODULES`),
+and `packaging\hooks` keeps accessible_output2 to its NVDA client DLL and
+recurring-ical-events and x-wr-timezone as `.py` files. Build in an isolated environment to
 avoid unintentionally bundling unrelated installed packages, and review all
 third-party attribution and dependency licenses before publishing.
 
 Bundled dependencies include `recurring-ical-events` and `x-wr-timezone`,
-licensed under the GNU Lesser General Public License, version 3 or later.
+licensed under the GNU Lesser General Public License, version 3 or later. They
+ship as their own `.py` files in `_internal`, so they can be replaced in place.
 Their license texts and a copy of the GNU GPL are in the `licenses` directory.
 The [application source](https://github.com/Community-Access/perspective-meetings-windows)
 and the build instructions above can be used to rebuild with modified library
@@ -85,10 +94,19 @@ python packaging\release_assets.py --output packaging\signed-output
 ```
 
 It renders each user-facing Markdown document with pandoc as accessible HTML
-and EPUB into `Perspective-Meetings-<version>-documentation.zip`, then writes
-`SHA256SUMS.txt` for the setup, portable ZIP and documentation ZIP. Pandoc
-must be installed separately; the script downloads and uploads nothing, and
-it refuses to overwrite existing files.
+and EPUB into `Perspective-Meetings-<version>-documentation.zip`, builds
+`Perspective-Meetings-<version>-lgpl-sources.zip` (the source of the LGPL DLLs
+the build ships: the NVDA Controller Client, libheif and libde265, with their
+build recipes; see `lgpl_sources.py`), then writes `SHA256SUMS.txt` for all
+four. Pandoc must be installed separately. The sources are downloaded from
+their projects and checked against pinned SHA-256 values, and cached in
+`work`; nothing is uploaded, and the script refuses to overwrite existing
+files. Publish the sources ZIP with every release that ships those DLLs.
+
+`"Perspective Meetings.exe" --self-check-report <file>` checks a build without
+a window or the network: every module and library imports, an invitation with
+a repeat expands, a vCard parses, a HEIC photo decodes and the speech bridges
+load. Add `--speak` to hear one test phrase through the running screen reader.
 
 ## Validate before distributing
 

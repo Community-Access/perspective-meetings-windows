@@ -40,6 +40,7 @@ def test_signed_build_signs_payload_before_archiving_and_installer(tmp_path, mon
     main = script["main"]
     monkeypatch.setitem(main.__globals__, "require_licenses", lambda *_args: None)
     monkeypatch.setitem(main.__globals__, "copy_documentation", lambda *_args: None)
+    monkeypatch.setitem(main.__globals__, "check_release_contents", lambda *_args: None)
     monkeypatch.setattr(script["importlib"].util, "find_spec", lambda _name: SimpleNamespace())
     output = tmp_path / "output"
     signer = tmp_path / "signer.py"
@@ -56,7 +57,10 @@ def test_signed_build_signs_payload_before_archiving_and_installer(tmp_path, mon
             application = output / "dist" / "Perspective Meetings"
             application.mkdir(parents=True)
             (application / "Perspective Meetings.exe").write_bytes(b"unsigned")
-        elif "sign-tree" in command:
+        elif "sign" in command:
+            # Only our executable is signed; vendor DLLs keep their makers' signatures.
+            assert command[-1] == str(output / "dist" / "Perspective Meetings"
+                                      / "Perspective Meetings.exe")
             (output / "dist" / "Perspective Meetings" / "Perspective Meetings.exe").write_bytes(
                 b"signed")
         elif command[0] == str(iscc):
@@ -72,6 +76,7 @@ def test_signed_build_signs_payload_before_archiving_and_installer(tmp_path, mon
     with ZipFile(output / "Perspective-Meetings-2.1.0-portable.zip") as archive:
         assert archive.read("Perspective Meetings/Perspective Meetings.exe") == b"signed"
     assert any("verify" in command and "setup.exe" in command[-1] for command in calls)
+    assert not any("sign-tree" in command for command in calls)
     installer_script = (windows / "packaging" / "installer.iss").read_text(encoding="utf-8")
     assert "SignedUninstaller=yes" in installer_script
 
@@ -84,7 +89,9 @@ def test_release_assets_are_named_for_the_app_version(tmp_path):
     assert f'__version__ = "{version}"' in init
     names = [f"Perspective-Meetings-{version}-setup.exe",
              f"Perspective-Meetings-{version}-portable.zip",
-             f"Perspective-Meetings-{version}-documentation.zip"]
+             f"Perspective-Meetings-{version}-documentation.zip",
+             f"Perspective-Meetings-{version}-lgpl-sources.zip"]
+    assert assets["asset_names"](version) == names
     for name in names:
         (tmp_path / name).write_bytes(name.encode())
     sums = assets["checksums"](tmp_path, version).read_text(encoding="utf-8").splitlines()
@@ -101,3 +108,47 @@ def test_installer_and_portable_names_come_from_the_version():
     assert "Perspective-Meetings-{#AppVersion}-setup" in script
     assert 'f"Perspective-Meetings-{app_version}-portable{qualifier}.zip"' in build
     assert not re.search(r"\b\d+\.\d+\.\d+\b", script)
+
+
+def _fake_release(root):
+    internal = root / "_internal"
+    (internal / "accessible_output2" / "lib").mkdir(parents=True)
+    (internal / "accessible_output2" / "lib" / "nvdaControllerClient64.dll").touch()
+    (internal / "recurring_ical_events").mkdir()
+    (internal / "recurring_ical_events" / "__init__.py").touch()
+    (internal / "x_wr_timezone.py").touch()
+    return internal
+
+
+def test_release_contents_refuse_unredistributable_and_unused_files(tmp_path):
+    windows = Path(__file__).resolve().parents[1]
+    check = run_path(str(windows / "packaging" / "build.py"))["check_release_contents"]
+    internal = _fake_release(tmp_path)
+    check(tmp_path)
+    for bad in (internal / "accessible_output2" / "lib" / "ZDSRAPI_x64.dll",
+                internal / "accessible_output2" / "lib" / "dolapi.dll",
+                internal / "libx265-217-abc.dll", internal / "numpy" / "__init__.pyc",
+                internal / "pytest" / "x.pyc"):
+        bad.parent.mkdir(parents=True, exist_ok=True)
+        bad.touch()
+        with pytest.raises(RuntimeError, match="must not ship"):
+            check(tmp_path)
+        bad.unlink()
+        if bad.parent.name in ("numpy", "pytest"):
+            bad.parent.rmdir()
+    (internal / "x_wr_timezone.py").unlink()
+    with pytest.raises(RuntimeError, match=r"\.py files"):
+        check(tmp_path)
+
+
+def test_build_hooks_keep_only_the_nvda_client_and_ship_lgpl_python_as_source():
+    windows = Path(__file__).resolve().parents[1]
+    hooks = windows / "packaging" / "hooks"
+    ao2 = (hooks / "hook-accessible_output2.py").read_text(encoding="utf-8")
+    assert "nvdaControllerClient64.dll" in ao2 and "collect_dynamic_libs" not in ao2
+    for name in ("recurring_ical_events", "x_wr_timezone"):
+        assert 'module_collection_mode = "py"' in (hooks / f"hook-{name}.py").read_text(
+            encoding="utf-8")
+    build = (windows / "packaging" / "build.py").read_text(encoding="utf-8")
+    assert '"--collect-all", "accessible_output2"' not in build
+    assert '"--additional-hooks-dir", str(PACKAGING / "hooks")' in build

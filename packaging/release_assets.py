@@ -1,4 +1,4 @@
-"""Make the documentation ZIP and SHA256SUMS.txt that accompany a release.
+"""Make the documentation ZIP, the LGPL sources ZIP and SHA256SUMS.txt for a release.
 
 Run after ``build.py`` has produced the signed setup and portable ZIP:
 
@@ -7,7 +7,11 @@ Run after ``build.py`` has produced the signed setup and portable ZIP:
 The documentation ZIP holds every user-facing Markdown document rendered with
 pandoc as accessible HTML (a skip link and one main landmark) and as EPUB.
 Links between documents point at the rendered copies; links to other files in
-the repository point at GitHub. Nothing is downloaded and nothing is uploaded.
+the repository point at GitHub.
+
+The LGPL sources ZIP (``lgpl_sources.py``) holds the source of the LGPL DLLs the
+build ships; its downloads are pinned by SHA-256 and cached in ``work``.
+Nothing is uploaded.
 """
 
 from __future__ import annotations
@@ -144,10 +148,25 @@ def third_party_notices(output: Path, work: Path) -> Path:
     return write_markdown_notices(application, application / "licenses", work / NOTICES)
 
 
+def asset_names(version: str) -> list[str]:
+    return [f"Perspective-Meetings-{version}-setup.exe",
+            f"Perspective-Meetings-{version}-portable.zip",
+            f"Perspective-Meetings-{version}-documentation.zip",
+            f"Perspective-Meetings-{version}-lgpl-sources.zip"]
+
+
+def lgpl_sources_zip(output: Path, version: str) -> Path:
+    import sys
+
+    sys.path.insert(0, str(ROOT / "packaging"))
+    from lgpl_sources import sources_zip
+
+    return sources_zip(output, version, output / APPLICATION,
+                       output / "work" / "lgpl-sources-cache")
+
+
 def checksums(output: Path, version: str) -> Path:
-    names = [f"Perspective-Meetings-{version}-setup.exe",
-             f"Perspective-Meetings-{version}-portable.zip",
-             f"Perspective-Meetings-{version}-documentation.zip"]
+    names = asset_names(version)
     lines = []
     for name in names:
         path = output / name
@@ -172,6 +191,7 @@ def main() -> None:
     version = app_version()
     output = args.output.resolve()
     print(documentation_zip(output, version, args.pandoc))
+    print(lgpl_sources_zip(output, version))
     print(checksums(output, version))
 
 

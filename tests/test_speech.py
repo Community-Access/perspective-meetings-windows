@@ -55,7 +55,10 @@ def test_no_hand_bundled_nvda_dll_and_bridges_are_dependencies():
 def test_build_collects_bridge_libraries_and_licenses():
     build = (WINDOWS / "packaging" / "build.py").read_text(encoding="utf-8")
     assert 'glob("nvdaControllerClient*.dll")' not in build
-    for flag in ('"--collect-all", "prism"', '"--collect-all", "accessible_output2"',
+    # accessible_output2 is collected without its reader DLLs (packaging/hooks keeps
+    # only the NVDA client): see test_packaging.py.
+    for flag in ('"--collect-all", "prism"',
+                 '"--collect-submodules", "accessible_output2"',
                  '"--hidden-import", "_cffi_backend"', "_prism_cffi.pyd",
                  '"--collect-submodules", "comtypes"'):
         assert flag in build
@@ -186,6 +189,37 @@ def test_ao2_never_self_voices_with_sapi(monkeypatch):
     monkeypatch.setattr(speech, "_ao2_auto", SimpleNamespace(outputs=[sapi]))
     monkeypatch.setattr(speech, "_ao2_missing", False)
     assert speech._speak_ao2("Saved.", True) == ""
+
+
+def test_ao2_keeps_the_outputs_whose_client_dll_is_present(monkeypatch):
+    """The release leaves out Dolphin, System Access, PC-Talker and ZDSR client DLLs.
+
+    A missing DLL raises OSError, which accessible_output2's Auto does not catch;
+    the other outputs (NVDA, JAWS) must survive it.
+    """
+    accessible_output2 = pytest.importorskip("accessible_output2")
+
+    class Missing:
+        def __init__(self):
+            raise FileNotFoundError("ZDSRAPI_x64.dll")
+
+    class Present:
+        name = "NVDA"
+
+    monkeypatch.setattr(accessible_output2, "get_output_classes", lambda: [Missing, Present])
+    outputs = speech._ao2_outputs().outputs
+    assert [type(output) for output in outputs] == [Present]
+
+
+def test_release_reader_dlls_are_only_the_redistributable_ones():
+    """The real package still loads when only the NVDA client DLL is shipped."""
+    accessible_output2 = pytest.importorskip("accessible_output2")
+    from accessible_output2.outputs import jaws, nvda
+
+    names = {type(output).__name__ for output in speech._ao2_outputs().outputs}
+    assert {"NVDA", "Jaws"} <= names
+    assert nvda.NVDA.lib64 == "nvdaControllerClient64.dll"
+    assert jaws.Jaws.lib64 is None  # JAWS is reached through COM, not a DLL
 
 
 def test_uia_route_needs_a_running_reader_and_a_live_window(monkeypatch):

@@ -61,9 +61,9 @@ class OutlookSyncDialog(wx.Dialog):
         root.Add(self.zone, 0, wx.ALL | wx.EXPAND, 10)
         self.pair_button = wx.Button(panel, label="&Pair selected events...")
         self.review_button = wx.Button(panel, label="&Review local changes...")
-        self.enable_pull_button = wx.Button(panel, label="Enable Outlook-to-local &review...")
-        self.pull_button = wx.Button(panel, label="Review &Outlook changes...")
-        self.recover_button = wx.Button(panel, label="Review &pending operation...")
+        self.enable_pull_button = wx.Button(panel, label="Enable Outlook-to-local re&view...")
+        self.pull_button = wx.Button(panel, label="Review Outlook c&hanges...")
+        self.recover_button = wx.Button(panel, label="Review pen&ding operation...")
         for button in (self.pair_button, self.review_button, self.enable_pull_button,
                        self.pull_button, self.recover_button):
             root.Add(button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)

@@ -5,8 +5,9 @@ activating one, so one of them silently cannot be reached. OK, Cancel and Close
 carry no access key: Enter and Escape already serve them.
 
 This is a static check over the control labels each window class creates.
-Menu items are separate namespaces and are not counted. Hidden developer-only
-windows (Google, Outlook) are not covered yet.
+Menu items are separate namespaces and are not counted. Every dialog, panel and
+frame class in the package is checked, including the hidden developer-only
+Google and Outlook windows, except MainFrame, whose labels are its menu rows.
 """
 
 import ast
@@ -21,20 +22,65 @@ _KEY = re.compile(r"(?<!&)&([A-Za-z0-9])")
 _MENU_CALLS = {"Append", "AppendSubMenu", "Insert", "Prepend", "AppendCheckItem",
                "AppendRadioItem", "MenuItem"}
 
-# (module, window class) for every release-visible window checked here.
+# (module, window class) for every window checked here: release-visible ones
+# first, then the hidden developer-only Google and Outlook windows.
 WINDOWS = [
+    ("app.py", "MeetingDialog"),
+    ("app.py", "FolderDialog"),
     ("app.py", "PreferencesDialog"),
+    ("app.py", "Palette"),
     ("calendar_ui.py", "_CalendarContent"),
     ("calendar_ui.py", "ICloudAgendaEditDialog"),
     ("calendar_ui.py", "RemoteEditDialog"),
+    ("calendar_ui.py", "EventDetailsDialog"),
     ("calendar_ui.py", "CalendarColumnsDialog"),
+    ("calendar_ui.py", "CalendarPanel"),
+    ("calendar_ui.py", "CalendarDialog"),
     ("reminder_ui.py", "RemindersDialog"),
     ("calendar_event_editor.py", "EventEditorDialog"),
     ("calendar_search_ui.py", "CalendarSearchDialog"),
     ("calendar_recurrence_ui.py", "RecurringEventsDialog"),
+    ("combined_backup_ui.py", "BackupOptionsDialog"),
+    ("combined_backup_ui.py", "RestoreOptionsDialog"),
+    ("combined_backup_ui.py", "BackupProgressDialog"),
+    ("confirmations.py", "ConfirmationDialog"),
+    ("contacts_editor.py", "ContactEditor"),
+    ("context_help.py", "ContextHelpDialog"),
+    ("folder_sync_ui.py", "FolderSyncDialog"),
+    ("folder_sync_ui.py", "ConflictGroupsDialog"),
+    ("icloud_account_ui.py", "ICloudAccountDialog"),
+    ("icloud_contacts_ui.py", "OrderedVisibilityDialog"),
+    ("icloud_contacts_ui.py", "ColumnsDialog"),
+    ("icloud_contacts_ui.py", "ContactEntryDialog"),
+    ("icloud_contacts_ui.py", "NewContactDialog"),
+    ("icloud_contacts_ui.py", "ContactsDialog"),
+    ("icloud_contacts_ui.py", "ContactsPanel"),
+    ("icloud_contacts_ui.py", "ContactsSignInDialog"),
+    ("icloud_contacts_ui.py", "ContactsBackupDialog"),
+    ("icloud_setup.py", "ICloudSetupDialog"),
     ("icloud_ui.py", "ICloudDialog"),
+    ("ics_ui.py", "EventExportDialog"),
+    ("invitation_ui.py", "InvitationDialog"),
     ("reminder_window.py", "ReminderWindow"),
+    ("support_ui.py", "SupportDialog"),
     ("updater_ui.py", "UpdateCheckDialog"),
+    # Hidden, developer-only (features.py): still reachable, so still checked.
+    ("google_account_ui.py", "GoogleConsentDialog"),
+    ("google_account_ui.py", "GoogleAccountDialog"),
+    ("google_agenda_ui.py", "GoogleAgendaDialog"),
+    ("google_beta_ui.py", "GoogleWriteConfirmation"),
+    ("google_beta_ui.py", "GoogleBetaDialog"),
+    ("google_contacts_ui.py", "ContactEntryDialog"),
+    ("google_contacts_ui.py", "ContactEditorDialog"),
+    ("google_contacts_ui.py", "ContactGroupsDialog"),
+    ("google_contacts_ui.py", "DraftGroupsDialog"),
+    ("google_contacts_ui.py", "ContactPrimaryDialog"),
+    ("google_contacts_ui.py", "GoogleContactsDialog"),
+    ("google_title_sync_ui.py", "GoogleTitleSyncDialog"),
+    ("google_ui.py", "GoogleDialog"),
+    ("outlook_sync_ui.py", "OutlookSyncDialog"),
+    ("outlook_ui.py", "EventDraftDialog"),
+    ("outlook_ui.py", "OutlookDialog"),
 ]
 
 # Labels that one control shows at different times (relabelled, not two controls).
@@ -107,3 +153,20 @@ def test_close_and_cancel_buttons_carry_no_access_key():
             if pattern.search(line) and ".Append(" not in line:
                 offenders.append(f"{path.name}:{number}")
     assert offenders == []
+
+
+def test_every_window_class_is_checked():
+    """A new dialog, panel or frame joins WINDOWS, or this fails."""
+    bases = ("Dialog", "Frame", "Panel", "ScrolledPanel")
+    found = set()
+    for path in sorted(PACKAGE.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ClassDef) and any(
+                (isinstance(base, ast.Attribute) and base.attr in bases)
+                or getattr(base, "id", "").endswith(bases)
+                for base in node.bases
+            ):
+                found.add((path.name, node.name))
+    # MainFrame's labels are its menu rows; _AsyncDialog is an abstract base.
+    found -= {("app.py", "MainFrame"), ("folder_sync_ui.py", "_AsyncDialog")}
+    assert sorted(found - set(WINDOWS)) == []

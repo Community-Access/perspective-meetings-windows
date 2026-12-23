@@ -467,7 +467,7 @@ class GoogleBetaDialog(wx.Dialog):
         self.calendar_choice = wx.Choice(panel)
         root.Add(self.calendar_choice, 0, wx.ALL | wx.EXPAND, 5)
         today = datetime.now(timezone.utc).date()
-        self.start = field("Browse &start, UTC date inclusive (YYYY-MM-DD):", today.isoformat())
+        self.start = field("&Browse start, UTC date inclusive (YYYY-MM-DD):", today.isoformat())
         self.end = field("Browse en&d, UTC date exclusive (YYYY-MM-DD):",
                          (today + timedelta(days=7)).isoformat())
         self.load_button = wx.Button(panel, label="&Show events")
@@ -483,7 +483,7 @@ class GoogleBetaDialog(wx.Dialog):
         self.event_start = field("Event start (YYYY-MM-DD or ISO time with offset):")
         self.event_end = field("Event end (exclusive for all-day; ISO time with offset):")
         self.location = field("Event &location:")
-        root.Add(wx.StaticText(panel, label="Description or meeting &link (plain text):"),
+        root.Add(wx.StaticText(panel, label="Descr&iption or meeting link (plain text):"),
                  0, wx.LEFT | wx.RIGHT, 8)
         self.description = wx.TextCtrl(panel, size=self.FromDIP((-1, 100)), style=wx.TE_MULTILINE)
         root.Add(self.description, 0, wx.ALL | wx.EXPAND, 5)
@@ -546,8 +546,8 @@ class GoogleBetaDialog(wx.Dialog):
         row = wx.BoxSizer(wx.VERTICAL)
         self.new_button = wx.Button(panel, label="&New event")
         self.create_button = wx.Button(panel, label="C&reate...")
-        self.edit_button = wx.Button(panel, label="&Save selected event...")
-        self.delete_button = wx.Button(panel, label="De&lete selected event...")
+        self.edit_button = wx.Button(panel, label="S&ave selected event...")
+        self.delete_button = wx.Button(panel, label="Delete selected e&vent...")
         for button in (self.new_button, self.create_button, self.edit_button, self.delete_button):
             row.Add(button, 0, wx.BOTTOM, 5)
         root.Add(row, 0, wx.ALL, 5)

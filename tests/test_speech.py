@@ -216,8 +216,11 @@ def test_release_reader_dlls_are_only_the_redistributable_ones():
     accessible_output2 = pytest.importorskip("accessible_output2")
     from accessible_output2.outputs import jaws, nvda
 
+    # NVDA's output needs only the shipped DLL, so it is built on any machine; JAWS's
+    # needs JAWS's COM server, so it is built only where JAWS is installed.
     names = {type(output).__name__ for output in speech._ao2_outputs().outputs}
-    assert {"NVDA", "Jaws"} <= names
+    assert "NVDA" in names
+    assert jaws.Jaws in accessible_output2.get_output_classes()
     assert nvda.NVDA.lib64 == "nvdaControllerClient64.dll"
     assert jaws.Jaws.lib64 is None  # JAWS is reached through COM, not a DLL
 

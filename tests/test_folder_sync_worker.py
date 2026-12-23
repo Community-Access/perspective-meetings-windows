@@ -103,3 +103,38 @@ def test_paused_worker_waits_until_resumed(tmp_path, monkeypatch):
 def test_interval_is_validated(value, tmp_path):
     with pytest.raises(ValueError, match="interval"):
         FolderSyncWorker(tmp_path / "db", tmp_path, value, lambda *_args: None)
+
+
+def test_unexpected_error_is_reported_and_the_worker_keeps_running(tmp_path, monkeypatch):
+    # A malformed operation raising, say, KeyError used to end the sync thread
+    # silently: no status change, and no further checks until a restart.
+    database = tmp_path / "meetings.sqlite"
+    Library(database).close()
+    calls = []
+
+    def sync(_library, _folder):
+        calls.append(True)
+        if len(calls) == 1:
+            raise KeyError("private detail")
+        return {"published": 0}
+
+    monkeypatch.setattr(worker_module, "sync_once", sync)
+    received, ready = [], threading.Event()
+
+    def on_result(result, error):
+        received.append((result, error))
+        ready.set()
+
+    worker = FolderSyncWorker(database, tmp_path, 5, on_result)
+    try:
+        worker.start()
+        assert ready.wait(10)
+        result, error = received[-1]
+        assert result is None and isinstance(error, RuntimeError)
+        assert "private detail" not in str(error)
+        ready.clear()
+        assert worker.request()
+        assert ready.wait(10)
+        assert received[-1] == ({"published": 0}, None)
+    finally:
+        assert worker.close(10)

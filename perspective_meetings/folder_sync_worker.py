@@ -112,6 +112,9 @@ class FolderSyncWorker:
                     library.close()
             except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
                 error = exc
+            except Exception as exc:  # noqa: BLE001 - keep the worker alive; report the pass as failed
+                _LOG.error("Meeting sync pass failed unexpectedly (%s).", type(exc).__name__)
+                error = RuntimeError("Meeting sync could not complete this check.")
             with self._condition:
                 self._last_check = time.monotonic()
                 stopping = self._stopping

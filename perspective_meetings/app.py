@@ -2723,6 +2723,12 @@ def main() -> None:
         from .updater import write_check_report
 
         sys.exit(write_check_report(Path(sys.argv[2])))
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--self-check-report" and (
+            len(sys.argv) == 3 or sys.argv[3] == "--speak"):
+        # Support aid: what this build carries, checked without a window.
+        from .self_check import write_self_check_report
+
+        sys.exit(write_self_check_report(Path(sys.argv[2]), speak=len(sys.argv) == 4))
     app = wx.App(False)
     from .single_instance import SingleInstance
 

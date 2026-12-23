@@ -637,3 +637,15 @@ def test_html_tags_are_still_removed_around_links():
     invitation = parse_invitation(
         '<p>Join: <a href="https://zoom.us/j/81234567890?pwd=x">here</a></p>')
     assert [link.url for link in invitation.links] == ["https://zoom.us/j/81234567890?pwd=x"]
+
+
+def test_iana_zone_names_must_use_their_canonical_case():
+    """IANA names have one spelling; a miscased one is not guessed (see _ZONE)."""
+    from perspective_meetings.invitation import _zone
+
+    assert _zone("Time zone: America/New_York") == "America/New_York"
+    assert _zone("Time zone: america/new_york") is None
+    assert _zone("Time zone: AMERICA/NEW_YORK") is None
+    # The plain words are mapped whatever their case.
+    assert _zone("Time zone: arizona") == "America/Phoenix"
+    assert _zone("Time: 10:00 utc") == "UTC"

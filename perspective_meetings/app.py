@@ -1076,6 +1076,7 @@ class MainFrame(wx.Frame):
         self._announced_location: tuple[str, str] | None = None
         self.commands: list[Command] = []
         self.menu_items: list[tuple[wx.MenuItem, Command]] = []
+        self.accelerators: list[tuple[int, str]] = []
         panel = wx.Panel(self)
         self.meetings_panel = panel
         self.current_view = "meetings"
@@ -1206,6 +1207,11 @@ class MainFrame(wx.Frame):
                 return
         event.Skip()
 
+    def add_accelerator(self, item: wx.MenuItem, entry: wx.AcceleratorEntry) -> None:
+        """Bind *entry* to *item*, and remember it (tests/test_keyboard_reference.py)."""
+        item.AddExtraAccel(entry)
+        self.accelerators.append((item.GetId(), entry.ToString()))
+
     def register(self, menu: wx.Menu, title: str, label: str, handler,
                  shortcut: str = "", aliases: str = "", reason=lambda: "",
                  checked=None) -> wx.MenuItem:
@@ -1215,7 +1221,7 @@ class MainFrame(wx.Frame):
                            kind=wx.ITEM_CHECK if checked is not None else wx.ITEM_NORMAL)
         entry = parse_menu_accelerator(shortcut)
         if entry is not None:
-            item.AddExtraAccel(entry)
+            self.add_accelerator(item, entry)
         self.menu_items.append((item, command))
         self.Bind(wx.EVT_MENU, lambda _e, c=command: self.execute(c), item)
 
@@ -1233,7 +1239,8 @@ class MainFrame(wx.Frame):
         self.register(file, "New Meeting", "&New Meeting", self.new_meeting, "Ctrl+N", "add")
         new_folder = self.register(file, "New Folder", "New &Folder", self.new_folder,
                                    "Ctrl+Shift+E", "add")
-        new_folder.AddExtraAccel(wx.AcceleratorEntry(wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("N")))
+        self.add_accelerator(new_folder,
+                             wx.AcceleratorEntry(wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("N")))
         self.register(file, "Import Meetings", "&Import Meetings", self.import_meetings,
                       aliases="transfer json")
         self.register(file, "Export Meetings", "&Export Meetings", self.export_meetings,
@@ -1384,8 +1391,11 @@ class MainFrame(wx.Frame):
                           reason=self.google_beta_reason)
         bar.Append(tools, "&Tools")
         help_menu = wx.Menu()
+        # No F1 here: F1 is context help for the focused control (bind_context_help
+        # consumes it in the char hook, before any menu accelerator), so a menu row
+        # advertising F1 would promise a key that never opens the guide.
         self.register(help_menu, "User Guide and Keyboard Shortcuts", "&User Guide",
-                      self.help, "F1", "help shortcuts")
+                      self.help, aliases="help shortcuts F1")
         self.register(help_menu, "What's New", "What's &New", self.whats_new,
                       aliases="changes features")
         self.register(help_menu, "Open Project Releases Page", "Open Project &Releases Page...",
@@ -2552,9 +2562,9 @@ class MainFrame(wx.Frame):
             root.Add(text, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
             links = (
                 ("Open Privacy Polic&y...", "the Privacy Policy",
-                 "https://jeffbishop.com/perspective-meetings/privacy-policy.html"),
+                 "https://quillforall.org/docs/perspective-meetings/PRIVACY.html"),
                 ("Open Perspective Meetings &homepage...", "the Perspective Meetings homepage",
-                 "https://jeffbishop.com/perspective-meetings/"),
+                 "https://quillforall.org/meetings/"),
                 ("Open &Techopolis website...", "the Techopolis website", "https://techopolis.app/"),
                 ("Open Apple source &repository...", "the Apple source repository",
                  "https://github.com/Techopolis/perspective-meetings/tree/main/apple"),
@@ -2599,14 +2609,16 @@ class MainFrame(wx.Frame):
 
     def check_releases(self) -> None:
         self.open_site(
-            "Open the project's releases page? This version does not check, verify or install updates.",
+            "Open the project's releases page in your web browser?",
             "https://github.com/Community-Access/perspective-meetings-windows/releases",
         )
 
     def check_for_updates(self) -> None:
+        from .updater import build_checker
         from .updater_ui import open_update_check
 
-        open_update_check(self)
+        state_dir = self.database_path.parent if self.database_path else None
+        open_update_check(self, build_checker(state_dir))
 
     def get_support(self) -> None:
         from .support_ui import open_support
@@ -2706,6 +2718,17 @@ class MainFrame(wx.Frame):
 
 
 def main() -> None:
+    if len(sys.argv) == 3 and sys.argv[1] == "--update-check-report":
+        # Support aid: one update check, its outcome written to a file, no window.
+        from .updater import write_check_report
+
+        sys.exit(write_check_report(Path(sys.argv[2])))
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--self-check-report" and (
+            len(sys.argv) == 3 or sys.argv[3] == "--speak"):
+        # Support aid: what this build carries, checked without a window.
+        from .self_check import write_self_check_report
+
+        sys.exit(write_self_check_report(Path(sys.argv[2]), speak=len(sys.argv) == 4))
     app = wx.App(False)
     from .single_instance import SingleInstance
 

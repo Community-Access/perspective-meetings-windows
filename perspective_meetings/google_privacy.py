@@ -1,7 +1,7 @@
 """Google authorization disclosures and public project links."""
 
-PRIVACY_URL = "https://jeffbishop.com/perspective-meetings/privacy-policy.html"
-HOMEPAGE_URL = "https://jeffbishop.com/perspective-meetings/"
+PRIVACY_URL = "https://quillforall.org/docs/perspective-meetings/PRIVACY.html"
+HOMEPAGE_URL = "https://quillforall.org/meetings/"
 
 COMMON = (
     "\n\nData use: Perspective Meetings sends requests directly to Google using your "
@@ -12,8 +12,7 @@ COMMON = (
     "Removing the account removes all shared local grants and the saved "
     "client credentials. Neither action revokes Google's permission; revoke it in "
     "your Google account settings. Legacy token files are managed separately. "
-    "The privacy policy was unavailable when last checked on 15 December 2026; "
-    "the planned address is "
+    "The privacy statement is at "
     + PRIVACY_URL
     + ". This consent covers the data use and permissions described here, not agreement "
       "to a privacy policy.\n\nDo you agree to this data use and the requested permissions and want to "

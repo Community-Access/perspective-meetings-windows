@@ -535,7 +535,9 @@ def prepare_photo_image(data, filename=""):
         ) from None
     try:
         try:
-            from pillow_heif import register_heif_opener
+            # pi-heif decodes HEIC with libheif and libde265 only; it carries no
+            # HEVC encoder (x265 is GPL-2.0, and nothing here encodes HEIC).
+            from pi_heif import register_heif_opener
             register_heif_opener()
         except ImportError:
             pass

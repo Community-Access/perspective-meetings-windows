@@ -282,7 +282,7 @@ class OutlookDialog(wx.Dialog):
         navigation.Add(self.next_button, 0, wx.RIGHT, 8)
         navigation.Add(self.today_button)
         root.Add(navigation, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        root.Add(wx.StaticText(self, label=f"&Start date in UTC ({self.date_format.label}, inclusive):"),
+        root.Add(wx.StaticText(self, label=f"St&art date in UTC ({self.date_format.label}, inclusive):"),
                  0, wx.LEFT | wx.RIGHT, 10)
         self.start = wx.TextCtrl(self, value=self.date_format.format(today))
         root.Add(self.start, 0, wx.ALL | wx.EXPAND, 10)
@@ -294,12 +294,12 @@ class OutlookDialog(wx.Dialog):
         root.Add(self.load_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self.create_button = wx.Button(self, label="Create event from saved &meeting")
         root.Add(self.create_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        root.Add(wx.StaticText(self, label="Primary calendar &events (times shown in UTC):"),
+        root.Add(wx.StaticText(self, label="P&rimary calendar events (times shown in UTC):"),
                  0, wx.LEFT | wx.RIGHT, 10)
         self.agenda = wx.ListBox(self)
         root.Add(self.agenda, 1, wx.ALL | wx.EXPAND, 10)
         event_buttons = wx.BoxSizer(wx.HORIZONTAL)
-        self.details_button = wx.Button(self, label="Event &details")
+        self.details_button = wx.Button(self, label="Event de&tails")
         self.join_button = wx.Button(self, label="&Join selected online meeting")
         event_buttons.Add(self.details_button, 0, wx.RIGHT, 8)
         event_buttons.Add(self.join_button)

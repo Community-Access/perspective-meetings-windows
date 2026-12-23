@@ -132,7 +132,7 @@ the [user guide](USER-GUIDE.md), or visit the
 [Perspective Meetings releases page](https://github.com/Community-Access/perspective-meetings-windows/releases)
 for the Windows installer and portable edition. The project is
 [open source](https://github.com/Community-Access/perspective-meetings-windows).
-The [Perspective Meetings 2.0 story](https://github.com/Community-Access/perspective-meetings-windows/blob/v2.0.0/ANNOUNCEMENT.md)
+The [Perspective Meetings 2.0 story](ANNOUNCEMENT-2.0.md)
 is still there, cookies and all.
 
 On Tuesday the rehearsal began on time. QUILLbert arrowed through every

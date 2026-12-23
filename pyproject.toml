@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,11 +7,14 @@ name = "perspective-meetings-windows"
 version = "2.1.0"
 description = "A local-first Windows meeting link library"
 requires-python = ">=3.10"
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "wxPython>=4.2",
     "Pillow>=10,<14",
-    "pillow-heif>=0.16,<2",
+    # HEIC decoding only. pi-heif is the decode-only build of pillow-heif: no x265
+    # (GPL-2.0) encoder, just libheif and libde265 (LGPL-3.0).
+    "pi-heif>=1.4,<2",
     "tzdata>=2024.1; sys_platform == 'win32'",
     "pywin32>=306; sys_platform == 'win32'",
     # Screen-reader speech (speech.py). Prism is the primary bridge; its wheel
@@ -25,8 +28,8 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://jeffbishop.com/perspective-meetings/"
-"Privacy Policy" = "https://jeffbishop.com/perspective-meetings/privacy-policy.html"
+Homepage = "https://quillforall.org/meetings/"
+"Privacy Policy" = "https://quillforall.org/docs/perspective-meetings/PRIVACY.html"
 
 [project.optional-dependencies]
 outlook = ["msal>=1.28", "requests>=2.31", "pywin32>=306; sys_platform == 'win32'"]

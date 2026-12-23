@@ -35,6 +35,18 @@ original work and innovation made it possible. See the
 - Added folder-sync scenario regression tests and tests for apply-on-Enter
   choices.
 - Help > Test Screen Reader Speech.
+- Help > Check for Updates now works. It reads the Perspective Meetings
+  release list that QUILL signs and publishes (the
+  `quillville-release-feed/2` list for `perspectivemeetings`), says whether a
+  newer version is available, opens its release page, and can download the
+  installer or portable ZIP to Downloads and check it against the signed list.
+  It checks only when asked and installs nothing. Redirects are followed only
+  to the QUILL site and GitHub's release-asset storage.
+- A privacy statement (PRIVACY.md), third-party notices
+  (THIRD-PARTY-NOTICES.txt in the app folder, with every licence text in
+  `licenses`), the MIT licence beside the app, and the Perspective Meetings 2.0
+  announcement (ANNOUNCEMENT-2.0.md).
+- Continuous integration runs the whole test suite on every pull request.
 
 ### Changed
 
@@ -102,6 +114,23 @@ original work and innovation made it possible. See the
   works the same way.
 - Status messages are spoken through NVDA or JAWS when available, without
   moving focus.
+- What the release ships, after a licence review (docs/licences-review-2.1.md):
+  - HEIC contact photos are decoded with pi-heif, the decode-only build of
+    pillow-heif, so the release no longer carries the x265 encoder (GPL-2.0).
+  - The Dolphin, System Access, PC-Talker and ZDSR client DLLs that
+    accessible_output2 bundles are left out: they came with no redistribution
+    grant, and Prism reaches those readers itself. NVDA and JAWS are
+    unaffected.
+  - The source of the LGPL libraries (the NVDA Controller Client, libheif and
+    libde265) is published beside the release as
+    Perspective-Meetings-2.1.0-lgpl-sources.zip, and THIRD-PARTY-NOTICES says
+    where it is.
+  - recurring-ical-events and x_wr_timezone (LGPL-3.0) ship as plain .py files
+    that can be replaced.
+  - Only Perspective Meetings' own files carry its signature; other makers'
+    DLLs keep their own signatures or ship unsigned.
+  - Code the app never runs (numpy, pytest, pythonnet, setuptools and others)
+    is no longer bundled, so the download is smaller.
 
 ### Fixed
 
@@ -126,6 +155,16 @@ original work and innovation made it possible. See the
 - Folder sync: an unexpected error during a background check is reported as a
   failed check instead of silently stopping sync until restart.
 - Google write confirmation keeps references to its own Yes and No buttons.
+- Access keys: the developer-only Google and Outlook windows no longer reuse
+  an Alt+letter, and the access-key test now covers every window.
+- Going straight from a previewed choice to Close (Folder Sync's "When sync
+  finds conflicts", Sync Conflicts' group, the calendar and address book
+  choices) now keeps the previous value instead of applying the preview.
+- Help > User Guide no longer shows F1, which has always given help for the
+  focused control. The keyboard reference now lists Ctrl+Comma for
+  Preferences, and a test checks every chord it teaches.
+- Help > Privacy Policy and the About dialog opened a page that did not
+  exist; they now open the privacy statement on the QUILL website.
 
 ## Windows 2.0.0
 

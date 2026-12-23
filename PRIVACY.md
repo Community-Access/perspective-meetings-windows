@@ -1,0 +1,132 @@
+# Privacy statement for Perspective Meetings for Windows
+
+Effective December 23, 2026. This statement describes Windows version 2.1.0.
+It covers the Windows app only; it is not a privacy statement for the QUILL
+website or the separate Apple app.
+
+## Who publishes the app
+
+Perspective Meetings for Windows is published by Jeff Bishop. For privacy
+questions, contact
+[support@community-access.org](mailto:support@community-access.org).
+
+## Information the app uses
+
+Perspective Meetings is a local-first app. You can use its meeting library and
+local calendar without signing in to Google or Microsoft. The app stores the
+information you enter, such as meeting names and links, folder names, local
+calendar event details, reminders, and preferences, on your device. A meeting
+link can contain a passcode or other private information.
+
+The standard Windows installation stores app data in your local app-data
+folder. The portable edition keeps data beside the app. Diagnostic logs are
+stored on your device; they record operation names, outcomes, timings, counts,
+and selected HTTP status codes. The app's documentation says logs do not
+intentionally include meeting links, event text, account names, tokens, or
+passwords. Review any log before sharing it.
+
+## Optional iCloud access
+
+The current Windows release includes optional iCloud calendar and contacts
+features. If you choose to connect, the app sends authentication and calendar
+or contact requests directly to Apple. You can optionally save your Apple
+Account email and app-specific password using Windows user-bound protection.
+Calendar events are read or changed directly in iCloud; contacts are accessed
+from iCloud and are not kept as an offline address book.
+
+If you add a photo to an iCloud contact, the app sends the photo to Apple. A
+JPEG or PNG photo is sent as it is, including any information stored inside
+the file, such as where and when it was taken; other formats are converted
+first, which leaves that information out.
+
+If you explicitly choose to send an iCloud calendar invitation and confirm it,
+Apple handles delivery to the invitees. Event details and recipient addresses
+are then shared with those recipients.
+
+## Google and Outlook status
+
+Google Calendar and Outlook connection controls are hidden in Windows version
+2.1.0. This release does not connect to or refresh those calendars. Some
+account and synchronization data from older builds may remain on the device.
+Previously cached Google and Outlook event data, including meeting links, may
+be unencrypted, and this release does not provide an in-app disconnect control.
+Revoking an app's access in a Google or Microsoft account does not remove data
+already stored on your device.
+
+If a future Windows release enables Google or Outlook access, it should explain
+the requested permissions and data handling before you connect. This statement
+must be reviewed and updated before those features are made available.
+
+## Meeting folder sync
+
+Meeting folder sync is optional and off until you set it up. When you connect
+it to a folder you choose, the app regularly writes your meeting names, links,
+folder names and Trash state to that folder, in files that are not encrypted.
+If the folder is synchronized by a service such as OneDrive or Dropbox, that
+service copies the files to its servers and to your other devices, under its
+own privacy terms. The folder keeps a history of changes, so a name or link
+can remain there after you delete the meeting. Disconnect folder sync and
+delete the folder's PerspectiveMeetingsSync files when you no longer want them.
+
+## Checking for updates
+
+The app checks for updates only when you choose **Help > Check for Updates**
+and then **Check now**. It then downloads the Perspective Meetings release list
+and its signature from the QUILL website, which GitHub hosts. The request
+includes no account, meeting or contact information; like any web request, it
+shows the website your IP address and the app's generic name. If you then
+choose **Download**, the new version comes from the project's GitHub releases
+and is saved in your Downloads folder. The app remembers only the release
+list's sequence number on your device, so it can refuse an out-of-date list.
+
+## When information is shared
+
+The Windows app has no developer-operated account or calendar synchronization
+service. It keeps the meeting library and local calendar on your device, and
+in a folder you choose if you set up meeting folder sync. When you choose to
+use iCloud, authentication and the requested calendar or contact operations go
+directly between the app and Apple. Google and Outlook access is not available
+in the current release.
+
+Backups and exports are created only when you choose those commands. They are
+not encrypted and may include meeting links, passcodes, event details, or
+contacts. You choose where to save and whether to share them.
+
+The app can prepare a support email for you, but it does not send it. If you
+choose to send that email, the information in it goes through your email
+provider to the support address. Public issue reports on GitHub are visible to
+the public; remove private information before posting.
+
+## Storage, retention, and deletion
+
+Your local meeting, calendar, reminder, and preference data remains on your
+device until you remove it. Meetings moved to Trash can be restored until they
+are permanently deleted. Deleting a local item does not delete a separate
+event in iCloud or remove copies in backups or exports.
+
+iCloud events and contacts remain in your Apple account unless you change or
+delete them there. The app does not automatically delete your provider-account
+data when you close the app. Some Google or Outlook data from an older build
+may remain locally even though those integrations are hidden. The current
+release has no in-app Google or Outlook disconnect control; revoke old access
+in the relevant account's connected-app settings, and remember that revocation
+does not erase local files.
+
+The project does not operate a server copy of your local meeting library or
+local calendar that it can retrieve or delete for you. Keep backups private,
+and remove local app data and exported files from your device or storage
+locations when you no longer need them.
+
+## Security
+
+The app uses Windows user-bound protection for saved provider credentials
+where supported. This does not encrypt every local database, backup, or
+export. In particular, backups, exports and meeting folder sync files are
+unencrypted, and older Google and Outlook synchronization data may be
+unencrypted. Protect your device and any files you create with the app.
+
+## Changes and contact
+
+This statement should be updated if the app's data practices or account
+integrations change. For questions about this statement or the Windows app,
+contact [support@community-access.org](mailto:support@community-access.org).

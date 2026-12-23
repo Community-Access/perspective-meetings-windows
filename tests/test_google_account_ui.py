@@ -114,7 +114,7 @@ def test_consent_disclosure_is_scrollable_selectable_and_defaults_to_no(app):
         assert not dialog.details.GetWindowStyleFlag() & wx.TE_NO_VSCROLL
         assert PRIVACY_URL in notice and SCOPE_NOTICE in notice
         assert "Do you agree" in notice and "Choose Yes to agree" in notice
-        assert "privacy policy was unavailable when last checked" in notice
+        assert "privacy statement is at" in notice
         assert "not agreement to a privacy policy" in notice
         assert "read and change your Google contacts" in notice
         assert "shared token" in notice and "beta" not in notice.lower()

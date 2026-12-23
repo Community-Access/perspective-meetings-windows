@@ -10,7 +10,9 @@ first route that works wins, so a message is never spoken twice:
    library, including NVDA's controller client, so nothing is bundled by hand.
 2. **accessible_output2**: the first *screen reader* output whose
    ``is_active()`` is true (its SAPI voice is never used; we don't self-voice).
-   Its wheel ships the NVDA client DLL in ``accessible_output2/lib``.
+   Its wheel ships the NVDA client DLL in ``accessible_output2/lib``; the release
+   build bundles only that one (the other readers' client DLLs carry no
+   redistribution grant, and Prism reaches those readers itself).
 3. **UI Automation notification** (``UiaRaiseNotificationEvent``) while a screen
    reader is running. This is Narrator's channel; NVDA and JAWS also speak it.
    The event is raised on a small server-side provider whose host is the status
@@ -128,6 +130,32 @@ _ao2_auto: Any = None
 _ao2_missing = False
 
 
+class _Outputs:
+    """Stands in for accessible_output2's Auto: just its list of outputs."""
+
+    def __init__(self, outputs: list) -> None:
+        self.outputs = outputs
+
+
+def _ao2_outputs() -> _Outputs:
+    """Every accessible_output2 output whose client library loads.
+
+    Auto() only skips an output that raises OutputError; a client DLL that is not
+    there raises OSError instead and would cost every output. The build leaves
+    out the reader DLLs it has no right to redistribute (Dolphin, System Access,
+    PC-Talker, ZDSR: Prism covers those readers), so build the list here.
+    """
+    import accessible_output2  # type: ignore[import-not-found]
+
+    outputs = []
+    for output_class in accessible_output2.get_output_classes():
+        try:
+            outputs.append(output_class())
+        except Exception:  # noqa: BLE001 - library absent or refused: skip it
+            _log.debug("accessible_output2 output %s unavailable", output_class.__name__)
+    return _Outputs(outputs)
+
+
 def _ao2_live_output() -> Any:
     """The first active accessible_output2 *screen reader* output, or None."""
     global _ao2_auto, _ao2_missing
@@ -135,9 +163,7 @@ def _ao2_live_output() -> Any:
         return None
     if _ao2_auto is None:
         try:
-            from accessible_output2.outputs.auto import Auto  # type: ignore[import-not-found]
-
-            _ao2_auto = Auto()
+            _ao2_auto = _ao2_outputs()
         except Exception:  # noqa: BLE001 - not installed or failed to load
             _ao2_missing = True
             return None

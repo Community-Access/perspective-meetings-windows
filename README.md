@@ -15,9 +15,9 @@ currently require QUILL or share its data.
 
 Commands that require a selected meeting are disabled until one is selected;
 the palette shows why an unavailable command cannot run. Help > Check for
-Updates opens a manual metadata checker (no production update configuration is
-provided); Help > Open Project Releases Page asks to open the website and is
-not the checker. Meeting > Create Local Calendar Event from Selected Meeting
+Updates checks, only when you ask, whether a newer version is listed in the
+signed release list on the QUILL website, and can download and verify it;
+Help > Open Project Releases Page asks to open the website instead. Meeting > Create Local Calendar Event from Selected Meeting
 opens an unsaved local-event draft, not an external meeting invitation.
 
 File > Import Meetings and Export Meetings use the Perspective Meetings
@@ -109,8 +109,7 @@ Deletion, data replacement and invitation confirmations remain explicit.
 - `Ctrl+Shift+P`: Search and run commands; `F1`: offline context help in app windows.
 - `Ctrl+Alt+F2`: prepare an email to support in your mail program.
 - `F5`: Refresh; `F6`: read status; `Ctrl+Q`: exit.
-- `Ctrl+Alt+U`: open the releases page with confirmation. This does not
-  verify or install updates.
+- `Ctrl+Alt+U`: open the releases page with confirmation.
 
 Use the Location list to select a folder, the top level, all meetings, or
 Trash. New folders are created inside the selected folder; otherwise they are
@@ -160,5 +159,9 @@ Our [framework progress tracker](https://github.com/open-source-accessibility/Op
 records the work publicly.
 
 Perspective Meetings is open source under the [MIT License](LICENSE).
-Third-party components have their own licenses; review their notices when
-redistributing a build.
+Third-party components keep their own licenses; the
+[third-party notices](THIRD-PARTY-NOTICES.md) list what a build ships, and
+every build carries their full texts in its `licenses` folder.
+
+Read the [privacy statement](PRIVACY.md) for what the app stores, what it
+sends, and when.

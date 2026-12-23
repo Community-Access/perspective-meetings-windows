@@ -17,6 +17,13 @@ _DATE = re.compile(
     r"Dec(?:ember)?)\s+\d{1,2},?\s+\d{4}\s+\d{1,2}:\d{2}\s*(?:AM|PM))\b",
     re.IGNORECASE,
 )
+# The pattern finds zone-like words case-insensitively, but each IANA name is then
+# looked up with ZoneInfo, which is case-sensitive. That is deliberate: IANA names have
+# one canonical spelling ("America/New_York"), which every invitation generator writes.
+# A miscased "america/new_york" is not recognised, so the time is reported as having
+# no zone and the person is asked, rather than guessed: tzdata lookups differ between
+# platforms, and a wrong zone silently moves a meeting. Only the plain words "Arizona"
+# and "UTC" are mapped whatever their case.
 _ZONE = re.compile(r"\b(?:America/[A-Za-z_]+|Europe/[A-Za-z_]+|"
                    r"Asia/[A-Za-z_]+|Australia/[A-Za-z_]+|Pacific/[A-Za-z_]+|"
                    r"UTC(?!\s*[+-]\s*\d)|Arizona)\b",

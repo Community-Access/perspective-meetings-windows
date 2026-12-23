@@ -75,6 +75,16 @@ computer. F6 still reads the latest status whenever you want it again.
 Access keys were tidied too: within each window, no two controls share an
 Alt+letter, and Close buttons rely on Escape.
 
+### Know when there is something new
+
+**Help > Check for Updates** now does what it says. Choose **Check now** and
+the app tells you whether a newer version is out, with its release notes.
+**Download** saves it in your Downloads folder after checking it is exactly
+the file the signed release list describes. It looks only when you ask, and
+nothing installs until you open the file. The new [privacy statement](PRIVACY.md)
+explains what that check, and everything else in the app, does with your
+information.
+
 See the [release notes](RELEASE-NOTES.md) for limitations and the
 [changelog](CHANGELOG.md) for the full list of changes.
 

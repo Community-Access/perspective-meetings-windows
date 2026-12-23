@@ -104,3 +104,74 @@ def test_dropdown_closeup_applies(frame, monkeypatch):
         wx.CommandEvent(wx.wxEVT_COMBOBOX_CLOSEUP, choice.GetId()))
     commit._apply_if_alive()
     assert applied == ["B"]
+
+
+def kill_focus(choice, target):
+    event = wx.FocusEvent(wx.wxEVT_KILL_FOCUS, choice.GetId())
+    event.SetEventObject(choice)
+    event.SetWindow(target)
+    choice.GetEventHandler().ProcessEvent(event)
+
+
+@pytest.mark.parametrize("button_id", [wx.ID_CANCEL, wx.ID_CLOSE])
+def test_focus_to_cancel_or_close_reverts_the_preview(frame, monkeypatch, button_id):
+    dialog = wx.Dialog(frame)
+    try:
+        choice = wx.Choice(dialog, choices=["Open for review", "Only announce"])
+        choice.SetSelection(0)
+        leave = wx.Button(dialog, button_id, "Close")
+        other = wx.Button(dialog, label="Review")
+        applied = []
+        commit = CommitChoice(choice, lambda: applied.append(choice.GetStringSelection()))
+        monkeypatch.setattr(choice, "HasFocus", lambda: True)
+        key(choice, wx.WXK_DOWN)
+        select(choice, 1)
+        kill_focus(choice, leave)
+        wx.GetApp().ProcessPendingEvents()
+        assert applied == [] and choice.GetSelection() == 0 and not commit.pending
+        # Moving anywhere else still applies, as Tab does.
+        key(choice, wx.WXK_DOWN)
+        select(choice, 1)
+        kill_focus(choice, other)
+        commit._apply_if_alive()
+        assert applied == ["Only announce"]
+    finally:
+        dialog.Destroy()
+
+
+def _next_tab_stop(control):
+    siblings = list(control.GetParent().GetChildren())
+    for window in siblings[siblings.index(control) + 1:]:
+        if window.AcceptsFocusFromKeyboard() and not isinstance(window, wx.StaticText):
+            return window
+    return None
+
+
+def test_tab_from_a_commit_choice_never_lands_on_close(frame, tmp_path):
+    """The revert rule relies on Tab never going straight from a commit choice to Close."""
+    from pathlib import Path
+
+    from perspective_meetings import folder_sync_ui
+    from perspective_meetings.calendar_store import CalendarStore
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    package = Path(__file__).resolve().parents[1] / "perspective_meetings"
+    users = sorted(p.name for p in package.glob("*.py") if p.name != "choice_commit.py"
+                   and "bind_commit_choice(" in p.read_text(encoding="utf-8"))
+    # A new user of bind_commit_choice must be added to the checks below.
+    assert users == ["calendar_ui.py", "folder_sync_ui.py", "icloud_contacts_ui.py"]
+    leave = {wx.ID_CANCEL, wx.ID_CLOSE}
+    sync = folder_sync_ui.FolderSyncDialog(frame, tmp_path / "db", tmp_path / "cfg",
+                                           lambda: None)
+    try:
+        assert _next_tab_stop(sync.review_mode_commit.choice).GetId() not in leave
+    finally:
+        sync.Destroy()
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    calendar = CalendarDialog(None, store)
+    try:
+        for commit in calendar._commit_choices:
+            assert _next_tab_stop(commit.choice).GetId() not in leave
+    finally:
+        calendar.Destroy()
+        store.close()

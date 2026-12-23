@@ -65,6 +65,28 @@ versions. The libraries' source is available from
 [recurring-ical-events](https://pypi.org/project/recurring-ical-events/) and
 [x-wr-timezone](https://pypi.org/project/x-wr-timezone/).
 
+## Release assets
+
+Every name comes from `__version__` in `perspective_meetings\__init__.py`;
+nothing in the packaging carries a hard-coded version. A signed build writes
+`Perspective-Meetings-<version>-setup.exe` and
+`Perspective-Meetings-<version>-portable.zip` (unsigned builds add
+`-UNSIGNED`). The application executable and the installer carry the same
+version in their Windows file properties.
+
+After a signed build, make the documentation ZIP and checksums in the same
+output folder:
+
+```powershell
+python packaging\release_assets.py --output packaging\signed-output
+```
+
+It renders each user-facing Markdown document with pandoc as accessible HTML
+and EPUB into `Perspective-Meetings-<version>-documentation.zip`, then writes
+`SHA256SUMS.txt` for the setup, portable ZIP and documentation ZIP. Pandoc
+must be installed separately; the script downloads and uploads nothing, and
+it refuses to overwrite existing files.
+
 ## Validate before distributing
 
 1. In an isolated test environment, extract the portable ZIP to a writable

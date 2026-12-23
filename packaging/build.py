@@ -37,7 +37,8 @@ def add_speech_license_notes(destination):
 
 
 def copy_documentation(application):
-    for filename in ("USER-GUIDE.md", "WHATS-NEW.md", "RELEASE-NOTES.md", "CHANGELOG.md"):
+    for filename in ("USER-GUIDE.md", "WHATS-NEW.md", "RELEASE-NOTES.md", "CHANGELOG.md",
+                     "KEYBOARD-REFERENCE.md"):
         shutil.copy2(DOCUMENTATION / filename, application / filename)
     (application / "packaging").mkdir()
     shutil.copy2(DOCUMENTATION / "packaging" / "README.md",
@@ -95,6 +96,39 @@ def require_licenses(destination, analysis_path):
                 shutil.copy2(source, target)
 
 
+def version_resource(version):
+    """PyInstaller version resource so Windows shows the release version on the exe."""
+    numbers = [int(part) for part in version.split(".")[:3]]
+    if len(numbers) != 3 or any(number < 0 or number > 65535 for number in numbers):
+        raise ValueError(f"__version__ must be MAJOR.MINOR.PATCH, not {version!r}")
+    quad = (*numbers, 0)
+    strings = {
+        "CompanyName": "Community Access",
+        "FileDescription": NAME,
+        "FileVersion": version,
+        "InternalName": NAME,
+        "LegalCopyright": "Copyright (c) 2026 Community Access and Techopolis",
+        "OriginalFilename": f"{NAME}.exe",
+        "ProductName": NAME,
+        "ProductVersion": version,
+    }
+    entries = ",\n".join(f"          StringStruct({key!r}, {value!r})"
+                          for key, value in strings.items())
+    return f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={quad}, prodvers={quad}, mask=0x3f, flags=0x0,
+                    OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([
+      StringTable('040904B0', [
+{entries}
+      ])
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True,
@@ -148,9 +182,13 @@ def main():
         and any(isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets)
     )
     prism_native = Path(importlib.metadata.distribution("prismatoid").locate_file("prism/_native"))
+    (output / "work").mkdir()
+    version_file = output / "work" / "version-info.txt"
+    version_file.write_text(version_resource(app_version), encoding="utf-8")
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--windowed",
         "--name", NAME, "--icon", str(icon), "--paths", str(WINDOWS),
+        "--version-file", str(version_file),
         "--distpath", str(output / "dist"), "--workpath", str(output / "work"),
         "--specpath", str(output / "work"), "--collect-all", "tzdata",
         "--collect-submodules", "caldav", "--collect-submodules", "niquests",

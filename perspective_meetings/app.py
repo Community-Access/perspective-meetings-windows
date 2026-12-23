@@ -186,6 +186,22 @@ exports are not encrypted.
 
 WHATS_NEW = """What's New in Perspective Meetings for Windows
 
+New in 2.1.0: arrow to look, press Enter to act.
+• Paste a whole Zoom or Teams invitation into a new meeting, review its link,
+  date and any clearly stated repeat, then optionally open a matching local
+  calendar event.
+• iCloud Contacts: Enter shows a contact's details one line at a time; F2
+  edits it on one page of named sections. Reorder entries, choose the
+  default, and change photos added on an iPhone.
+• Calendar: fewer Tab stops, an event editor window (F2 edits), read-only
+  details that keep links and passcodes private, and one Event actions menu.
+  View and source choices apply when you press Enter.
+• Meeting folder sync between your PCs, with a conflict review that explains
+  each difference (Ctrl+Shift+R).
+• Messages are spoken through your screen reader without moving focus. Try
+  Help > Test Screen Reader Speech.
+
+Also in Perspective Meetings:
 • Developed in partnership with Techopolis, whose original work and innovation
   made this project possible. Visit Help > About for links.
 • Keep meeting names, links, and nested folders in a local library. Browse,
@@ -723,7 +739,7 @@ class PreferencesDialog(wx.Dialog):
         self.icloud_account_button = wx.Button(accounts_box, label="Manage iCloud &account...")
         self.icloud_account_button.Enable(parent.preferences_path is not None)
         accounts.Add(self.icloud_account_button, 0, wx.ALL, 5)
-        self.google_account_button = wx.Button(accounts_box, label="Manage &Google account...")
+        self.google_account_button = wx.Button(accounts_box, label="Manage Goog&le account...")
         self.google_account_button.Enable(parent.preferences_path is not None)
         accounts.Add(self.google_account_button, 0, wx.ALL, 5)
         self.google_account_button.Show(features.SHOW_GOOGLE_INTEGRATIONS)

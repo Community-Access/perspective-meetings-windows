@@ -2,6 +2,7 @@ import base64
 import io
 import struct
 import zlib
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -300,6 +301,29 @@ def test_prepare_photo_converts_supported_source_format():
     damaged[-5] ^= 1
     with pytest.raises(contacts.ContactsError, match="damaged"):
         contacts.validate_photo_image(bytes(damaged))
+
+
+def test_prepare_photo_decodes_heic_with_the_decode_only_pi_heif():
+    """HEIC photos (the iPhone default) still decode after the switch to pi-heif.
+
+    pi-heif is pillow-heif without the x265 encoder (GPL-2.0); the fixture is a
+    48 x 32 image, red on the left and blue on the right.
+    """
+    pytest.importorskip("PIL")
+    pi_heif = pytest.importorskip("pi_heif")
+    from PIL import Image
+    info = pi_heif.libheif_info()
+    assert "libde265" in info["decoders"]
+    assert not any("x265" in name.lower() for name in (*info["encoders"],
+                                                       *info["encoders"].values()))
+    heic = (Path(__file__).parent / "fixtures" / "contact-photo.heic").read_bytes()
+    data, image_type, width, height = contacts.prepare_photo_image(heic, "IMG_0001.HEIC")
+    assert (image_type, width, height) == ("JPEG", 48, 32)
+    decoded = Image.open(io.BytesIO(data)).convert("RGB")
+    red, _, blue = decoded.getpixel((4, 16))
+    assert red > 150 and blue < 100
+    red, _, blue = decoded.getpixel((44, 16))
+    assert blue > 150 and red < 100
 
 
 @pytest.mark.parametrize("photo_line", [

@@ -12,7 +12,9 @@ license-files = ["LICENSE"]
 dependencies = [
     "wxPython>=4.2",
     "Pillow>=10,<14",
-    "pillow-heif>=0.16,<2",
+    # HEIC decoding only. pi-heif is the decode-only build of pillow-heif: no x265
+    # (GPL-2.0) encoder, just libheif and libde265 (LGPL-3.0).
+    "pi-heif>=1.4,<2",
     "tzdata>=2024.1; sys_platform == 'win32'",
     "pywin32>=306; sys_platform == 'win32'",
     # Screen-reader speech (speech.py). Prism is the primary bridge; its wheel

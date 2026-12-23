@@ -27,8 +27,8 @@ msal==1.39.0
 niquests==3.21.5
 numpy==2.5.4
 packaging==26.3
+pi_heif==1.4.0
 pillow==13.0.0
-pillow_heif==1.8.1
 platform_utils==1.6.3
 platformdirs==4.13.0
 pluggy==1.6.0

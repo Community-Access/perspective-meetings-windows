@@ -1384,8 +1384,11 @@ class MainFrame(wx.Frame):
                           reason=self.google_beta_reason)
         bar.Append(tools, "&Tools")
         help_menu = wx.Menu()
+        # No F1 here: F1 is context help for the focused control (bind_context_help
+        # consumes it in the char hook, before any menu accelerator), so a menu row
+        # advertising F1 would promise a key that never opens the guide.
         self.register(help_menu, "User Guide and Keyboard Shortcuts", "&User Guide",
-                      self.help, "F1", "help shortcuts")
+                      self.help, aliases="help shortcuts F1")
         self.register(help_menu, "What's New", "What's &New", self.whats_new,
                       aliases="changes features")
         self.register(help_menu, "Open Project Releases Page", "Open Project &Releases Page...",
@@ -2552,9 +2555,9 @@ class MainFrame(wx.Frame):
             root.Add(text, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
             links = (
                 ("Open Privacy Polic&y...", "the Privacy Policy",
-                 "https://jeffbishop.com/perspective-meetings/privacy-policy.html"),
+                 "https://quillforall.org/docs/perspective-meetings/PRIVACY.html"),
                 ("Open Perspective Meetings &homepage...", "the Perspective Meetings homepage",
-                 "https://jeffbishop.com/perspective-meetings/"),
+                 "https://quillforall.org/meetings/"),
                 ("Open &Techopolis website...", "the Techopolis website", "https://techopolis.app/"),
                 ("Open Apple source &repository...", "the Apple source repository",
                  "https://github.com/Techopolis/perspective-meetings/tree/main/apple"),
@@ -2599,14 +2602,16 @@ class MainFrame(wx.Frame):
 
     def check_releases(self) -> None:
         self.open_site(
-            "Open the project's releases page? This version does not check, verify or install updates.",
+            "Open the project's releases page in your web browser?",
             "https://github.com/Community-Access/perspective-meetings-windows/releases",
         )
 
     def check_for_updates(self) -> None:
+        from .updater import build_checker
         from .updater_ui import open_update_check
 
-        open_update_check(self)
+        state_dir = self.database_path.parent if self.database_path else None
+        open_update_check(self, build_checker(state_dir))
 
     def get_support(self) -> None:
         from .support_ui import open_support
@@ -2706,6 +2711,11 @@ class MainFrame(wx.Frame):
 
 
 def main() -> None:
+    if len(sys.argv) == 3 and sys.argv[1] == "--update-check-report":
+        # Support aid: one update check, its outcome written to a file, no window.
+        from .updater import write_check_report
+
+        sys.exit(write_check_report(Path(sys.argv[2])))
     app = wx.App(False)
     from .single_instance import SingleInstance
 

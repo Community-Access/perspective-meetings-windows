@@ -26,6 +26,7 @@ This is the quick list for Perspective Meetings for Windows 2.1.0. The
 | Ctrl+Shift+L | Start a local calendar event from the selected meeting |
 | Ctrl+Shift+I | Start an iCloud event from the selected meeting |
 | Ctrl+Shift+P | Open command palette |
+| Ctrl+Comma | Open Preferences |
 | Ctrl+Alt+F2 | Get Help from Support |
 | F5 | Refresh the current view; also request meeting sync when active |
 | F6 | Read status |
@@ -67,4 +68,6 @@ This is the quick list for Perspective Meetings for Windows 2.1.0. The
 | Ctrl+S while editing | Review and save changes |
 | Escape while editing | Cancel editing (asks if there are changes) |
 
-The releases-page command does not download, verify or install an update.
+F1 always gives help for the control you are on; Help > User Guide opens the
+short in-app guide. Help > Check for Updates has no shortcut; find it in the
+Help menu or the command palette.

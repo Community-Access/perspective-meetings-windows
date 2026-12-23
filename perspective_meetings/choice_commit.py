@@ -3,6 +3,15 @@
 On Windows a closed ``wx.Choice`` reports ``EVT_CHOICE`` for every arrow key.
 For choices that reload data or reach the network, arrowing must only preview
 the value; the person commits it explicitly. Escape restores the applied value.
+
+Focus moving to the dialog's Cancel or Close button (``wx.ID_CANCEL``,
+``wx.ID_CLOSE`` or the window's escape button) also restores it instead of
+applying: that button is Escape's button, and the person heading for it is
+leaving, not choosing. Every choice bound here sits in a dialog whose Close is
+``wx.ID_CANCEL`` (Calendar, iCloud Contacts, Folder Sync, Sync Conflicts), and
+in Folder Sync the choice saves a setting, so applying on the way out would save
+a value nobody confirmed. No commit choice is directly before its Close button
+in the tab order, so Tab never lands there from the choice: Tab still applies.
 """
 
 from __future__ import annotations
@@ -100,9 +109,23 @@ class CommitChoice:
 
     def _on_kill_focus(self, event: wx.FocusEvent) -> None:
         self._keyboard = False
-        # Run after focus has moved so a dialog opened by commit doesn't fight it.
-        wx.CallAfter(self._apply_if_alive)
+        if self._is_leave_button(event.GetWindow()):
+            self.revert()
+            self._hinted = False
+        else:
+            # Run after focus has moved so a dialog opened by commit doesn't fight it.
+            wx.CallAfter(self._apply_if_alive)
         event.Skip()
+
+    def _is_leave_button(self, window) -> bool:
+        """Whether *window* is the Cancel or Close button of the choice's window."""
+        if not isinstance(window, wx.Button):
+            return False
+        ids = {wx.ID_CANCEL, wx.ID_CLOSE}
+        top = wx.GetTopLevelParent(self.choice)
+        if isinstance(top, wx.Dialog) and top.GetEscapeId() not in (wx.ID_ANY, wx.ID_NONE):
+            ids.add(top.GetEscapeId())
+        return window.GetId() in ids
 
     def _apply_if_alive(self) -> None:
         try:

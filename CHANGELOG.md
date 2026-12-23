@@ -114,6 +114,23 @@ original work and innovation made it possible. See the
   works the same way.
 - Status messages are spoken through NVDA or JAWS when available, without
   moving focus.
+- What the release ships, after a licence review (docs/licences-review-2.1.md):
+  - HEIC contact photos are decoded with pi-heif, the decode-only build of
+    pillow-heif, so the release no longer carries the x265 encoder (GPL-2.0).
+  - The Dolphin, System Access, PC-Talker and ZDSR client DLLs that
+    accessible_output2 bundles are left out: they came with no redistribution
+    grant, and Prism reaches those readers itself. NVDA and JAWS are
+    unaffected.
+  - The source of the LGPL libraries (the NVDA Controller Client, libheif and
+    libde265) is published beside the release as
+    Perspective-Meetings-2.1.0-lgpl-sources.zip, and THIRD-PARTY-NOTICES says
+    where it is.
+  - recurring-ical-events and x_wr_timezone (LGPL-3.0) ship as plain .py files
+    that can be replaced.
+  - Only Perspective Meetings' own files carry its signature; other makers'
+    DLLs keep their own signatures or ship unsigned.
+  - Code the app never runs (numpy, pytest, pythonnet, setuptools and others)
+    is no longer bundled, so the download is smaller.
 
 ### Fixed
 

@@ -1,7 +1,7 @@
 """iCloud calendar session using saved account settings when available."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import available_timezones
 
 import wx
@@ -11,10 +11,53 @@ from . import icloud_calendar as cloud
 from .context_help import bind_context_help
 from .date_format import for_window
 from .icloud_setup import APPLE_ACCOUNT_URL
+from .invitation import FORM_REPEAT_LIMITS
+
+
+def _safe_set_focus(control):
+    if control is None:
+        return False
+    try:
+        if (control.IsBeingDeleted() or not control.IsEnabled()
+                or not control.IsShown()):
+            return False
+        control.SetFocus()
+        return True
+    except (RuntimeError, wx.wxAssertionError):
+        return False
+from .timezone_picker import bind_timezone_filter
+
+
+def draft_repeat_fields(repeat, start):
+    """Map an invitation repeat to this form's Repeat, interval and count, or None.
+
+    The form repeats on the start's weekday or day of the month only, with intervals
+    1-30 and 2-366 occurrences, so several weekdays (or a weekday list without the
+    start) and larger values cannot be represented.
+    """
+    rule = repeat.form_rule(start)
+    if rule is None:
+        return None
+    frequency, interval, count = rule
+    return {"daily": "Daily", "weekly": "Weekly", "monthly": "Monthly"}[frequency], interval, count
+
+
+class ICloudCalendarSession:
+    def __init__(self, client, principal, calendars, executor):
+        self.client = client
+        self.principal = principal
+        self.calendars = calendars
+        self.executor = executor
+
+    def close(self):
+        try:
+            self.client.close()
+        finally:
+            self.executor.shutdown(wait=False)
 
 
 class ICloudDialog(wx.Dialog):
-    def __init__(self, parent, meeting=None, account=None, calendar_url=None):
+    def __init__(self, parent, meeting=None, account=None, calendar_url=None, session_owner=None):
         super().__init__(parent, title="iCloud Calendar",
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.date_format = for_window(parent)
@@ -23,6 +66,8 @@ class ICloudDialog(wx.Dialog):
         self.failure_message = None
         self._previous_focus = self._focus_after = None
         self.client = self.principal = self.calendar = None
+        self.session_owner = session_owner
+        self._connection_verified = False
         self.calendars = []
         self.events = []
         self.loaded_event = None
@@ -34,6 +79,7 @@ class ICloudDialog(wx.Dialog):
         self._end_date_follows_start = True
         self.saved_account = bool(account and account["password"])
         self.timer = wx.Timer(self)
+        self._closing = False
         self.panel = wx.lib.scrolledpanel.ScrolledPanel(self)
         root = wx.BoxSizer(wx.VERTICAL)
         description = wx.StaticText(
@@ -43,7 +89,7 @@ class ICloudDialog(wx.Dialog):
         )
         description.Wrap(self.FromDIP(700))
         root.Add(description, 0, wx.ALL | wx.EXPAND, 10)
-        self.account_button = wx.Button(self.panel, label="Open &Apple Account in Browser")
+        self.account_button = wx.Button(self.panel, label="Open Apple Account in &Browser")
         root.Add(self.account_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self.inputs = {}
         email_label = self._text(root, "email", "Apple Account &email:",
@@ -51,7 +97,7 @@ class ICloudDialog(wx.Dialog):
         password_label = self._text(root, "password", "App-specific &password:",
                                     style=wx.TE_PASSWORD)
         self.connect_button = wx.Button(
-            self.panel, label="&Retry connection" if self.saved_account else "&Connect")
+            self.panel, label="Retr&y connection" if self.saved_account else "&Connect")
         root.Add(self.connect_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         if self.saved_account:
             for control in (self.account_button, email_label, self.inputs["email"],
@@ -72,6 +118,8 @@ class ICloudDialog(wx.Dialog):
         calendar_panel.SetSizer(calendar_sizer)
         root.Add(self.calendar_pane, 0, wx.ALL | wx.EXPAND, 8)
         self._text(root, "title", "Event &title:")
+        self.all_day = wx.CheckBox(self.panel, label="&All day")
+        root.Add(self.all_day, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self._text(root, "start_date", f"Start &date ({self.date_format.label}):")
         self._text(root, "start_time", "&Start time (24-hour HH:MM):")
         root.Add(wx.StaticText(self.panel, label="D&uration:"), 0, wx.LEFT | wx.RIGHT, 10)
@@ -80,27 +128,44 @@ class ICloudDialog(wx.Dialog):
             "90 minutes", "120 minutes"])
         self.duration.SetSelection(0)
         root.Add(self.duration, 0, wx.ALL | wx.EXPAND, 6)
-        self._text(root, "end_date", f"End d&ate ({self.date_format.label}):")
-        self._text(root, "end_time", "&End time (24-hour HH:MM):")
+        self._text(root, "end_date", f"E&nd date ({self.date_format.label}; last day for all-day events):")
+        self._text(root, "end_time", "End ti&me (24-hour HH:MM):")
         root.Add(wx.StaticText(self.panel, label="Time &zone (IANA name):"),
                  0, wx.LEFT | wx.RIGHT, 10)
         zones = sorted(available_timezones())
         self.inputs["zone"] = wx.ComboBox(
             self.panel, value=(account or {}).get("default_timezone", "UTC"), choices=zones,
                                           style=wx.CB_DROPDOWN)
+        bind_timezone_filter(self.inputs["zone"], zones)
         root.Add(self.inputs["zone"], 0, wx.ALL | wx.EXPAND, 6)
         if not zones:
             root.Add(wx.StaticText(
                 self.panel, label="Time-zone data is unavailable. Install or repair tzdata."),
                 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         root.Add(wx.StaticText(self.panel, label="&Repeat:"), 0, wx.LEFT | wx.RIGHT, 10)
-        self.repeat = wx.Choice(self.panel, choices=["None", "Daily", "Weekly"])
+        self.repeat = wx.Choice(self.panel, choices=["None", "Daily", "Weekly", "Monthly", "Yearly",
+                                                    "Custom (preserved)"])
         self.repeat.SetSelection(0)
         root.Add(self.repeat, 0, wx.ALL, 8)
-        self._text(root, "interval", "Repeat every (days or weeks):", "1")
+        self._text(root, "interval", "Repeat every (days, weeks, months or years):", "1")
         self._text(root, "count", "Number of occurrences:", "1")
-        self._text(root, "meeting_url", "Meeting link for a new event (optional):",
+        self._text(root, "location", "&Location (optional):")
+        self._text(root, "description", "Descripti&on (optional):", style=wx.TE_MULTILINE)
+        self.inputs["description"].SetMinSize(self.FromDIP((-1, 80)))
+        self._text(root, "categories", "Categories (one per line, optional):", style=wx.TE_MULTILINE)
+        self.inputs["categories"].SetMinSize(self.FromDIP((-1, 60)))
+        self._text(root, "meeting_url", "Meeting lin&k (optional):",
                    meeting.get("url", "") if meeting else "")
+        self.event_choices = {}
+        for key, label in (("availability", "Show time as:"), ("privacy", "Privacy:"),
+                           ("event_status", "Event status:"), ("priority", "Priority:"),
+                           ("reminder", "Reminder:")):
+            root.Add(wx.StaticText(self.panel, label=label), 0, wx.LEFT | wx.RIGHT, 10)
+            choice = wx.Choice(self.panel, choices=[option for _, option in cloud.EDITABLE_OPTIONS[key]]
+                               + ["Other (preserved; edit in Apple Calendar)"])
+            choice.SetSelection(0)
+            self.event_choices[key] = choice
+            root.Add(choice, 0, wx.ALL | wx.EXPAND, 6)
         if meeting:
             self.inputs["title"].SetValue(meeting.get("name", ""))
         self.recipients_pane = wx.CollapsiblePane(
@@ -110,11 +175,11 @@ class ICloudDialog(wx.Dialog):
         self.select_contacts_button = wx.Button(recipients, label="Select contacts for a new event...")
         self.clear_contacts_button = wx.Button(recipients, label="Clear all recipients")
         recipient_sizer.Add(self.select_contacts_button, 0, wx.ALL, 8)
-        recipient_sizer.Add(wx.StaticText(recipients, label="Recipient &email address:"),
+        recipient_sizer.Add(wx.StaticText(recipients, label="Recipient email address:"),
                             0, wx.LEFT | wx.RIGHT, 8)
         self.recipient_email = wx.TextCtrl(recipients)
         recipient_sizer.Add(self.recipient_email, 0, wx.ALL | wx.EXPAND, 8)
-        self.add_recipient_button = wx.Button(recipients, label="Add email &recipient")
+        self.add_recipient_button = wx.Button(recipients, label="Add email recipient")
         recipient_sizer.Add(self.add_recipient_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         recipient_sizer.Add(wx.StaticText(recipients, label="Recipients for a new event:"),
                             0, wx.LEFT | wx.RIGHT, 8)
@@ -139,9 +204,9 @@ class ICloudDialog(wx.Dialog):
             browse, value="Select an iCloud calendar, then choose Refresh events to load its events.",
             style=wx.TE_READONLY | wx.TE_MULTILINE, size=self.FromDIP((-1, 55)))
         browse_sizer.Add(self.browse_help, 0, wx.ALL | wx.EXPAND, 8)
-        self.refresh_button = wx.Button(browse, label="&Refresh events")
+        self.refresh_button = wx.Button(browse, label="Refres&h events")
         browse_sizer.Add(self.refresh_button, 0, wx.ALL, 8)
-        browse_sizer.Add(wx.StaticText(browse, label="&Events and series:"), 0, wx.LEFT | wx.RIGHT, 8)
+        browse_sizer.Add(wx.StaticText(browse, label="E&xisting events and series:"), 0, wx.LEFT | wx.RIGHT, 8)
         self.event_list = wx.ListBox(browse, size=self.FromDIP((650, 120)))
         browse_sizer.Add(self.event_list, 0, wx.ALL | wx.EXPAND, 8)
         row = wx.BoxSizer(wx.HORIZONTAL)
@@ -195,6 +260,7 @@ class ICloudDialog(wx.Dialog):
         self.inputs["start_time"].Bind(wx.EVT_TEXT, self.on_start_time)
         self.inputs["end_date"].Bind(wx.EVT_TEXT, self.on_end_date)
         self.Bind(wx.EVT_CHOICE, self.on_duration, self.duration)
+        self.Bind(wx.EVT_CHECKBOX, self.on_all_day, self.all_day)
         self.Bind(wx.EVT_CHOICE, self.on_calendar, self.calendar_choice)
         self.Bind(wx.EVT_CHOICE, self.on_repeat, self.repeat)
         self.Bind(wx.EVT_LISTBOX, self.on_event_selection, self.event_list)
@@ -222,14 +288,22 @@ class ICloudDialog(wx.Dialog):
             self.load_button: "Load the selected event and its server version for review.",
             self.delete_button: "Confirm deletion of the loaded event or entire series. "
                                 "A newer server version is not overwritten.",
-            self.repeat: "Choose no recurrence, daily or weekly. The occurrence count includes the first.",
+            self.repeat: "Choose no recurrence, daily, weekly, monthly or yearly. "
+                         "The occurrence count includes the first. Months without the start day "
+                         "and years without the start date are skipped.",
             self.duration: "Choose a duration to calculate the end date and time from the start. "
                            "Choose Custom to enter the end yourself.",
+            self.all_day: "Choose an all-day event. Enter the first and last day, both inclusive. "
+                          "A loaded event cannot be converted between all-day and timed here.",
             self.add_button: "Preview and confirm a new event before sending it to iCloud. "
                              "Press Ctrl+Enter to create from anywhere in this window.",
             self.save_button: "Preview and confirm changes to the loaded event or series. "
                               "Conflicting server changes prevent the update.",
-            self.close_button: "Close this session. Saved account settings are unchanged.",
+            self.close_button: (
+                "Close this window. If the meeting-draft preference is enabled, a verified "
+                "calendar session remains available until preferences or the account change "
+                "or the application closes. Saved account settings are unchanged."
+            ),
             self.status: "Read the current iCloud operation status or error.",
             self.select_contacts_button: "Choose iCloud contact email addresses for a new event. "
                                          "Selection does not send invitations.",
@@ -250,18 +324,63 @@ class ICloudDialog(wx.Dialog):
                 "title": "Enter an event title.",
                 "start_date": f"Enter the start date as {self.date_format.label}.",
                 "start_time": "Enter the start time in 24-hour HH:MM format.",
-                "end_date": f"Enter the end date as {self.date_format.label}.",
+                "end_date": f"Enter the end date as {self.date_format.label}. "
+                            "For all-day events this is the last day, inclusive.",
                 "end_time": "Enter the end time in 24-hour HH:MM format.",
                 "zone": "Select or type the event's IANA time zone, such as America/Denver or UTC. "
                         "The saved iCloud default is used when available; otherwise UTC is selected.",
-                "interval": "Enter a repeat interval from 1 to 30 days or weeks.",
+                "interval": "Enter a repeat interval from 1 to 30 days, weeks, months or years.",
                 "count": "Enter the total number of occurrences, from 2 to 366 for a recurring event.",
-                "meeting_url": "Optional meeting link for a new event. It may contain a password "
-                               "and will be shared with invitees. Existing event links are not changed.",
+                "location": "Enter the event location, or leave it blank.",
+                "description": "Enter event notes, or leave them blank. On creation, "
+                               "recipients not invited are appended to these notes.",
+                "categories": "Enter one category per line, without commas, semicolons or "
+                              "backslashes. Unsupported existing categories are preserved.",
+                "meeting_url": "Optional meeting link. It may contain a password "
+                               "and will be shared with invitees.",
             }[name]
+        for name, control in self.event_choices.items():
+            topics[control] = {
+                "availability": "Choose whether this event shows the time as busy or free.",
+                "privacy": "Choose the event privacy classification.",
+                "event_status": "Choose tentative, confirmed or cancelled event status.",
+                "priority": "Choose priority 1 for highest through 9 for lowest; 0 means undefined.",
+                "reminder": "Choose a single display reminder relative to the event start.",
+            }[name] + " Unsupported existing values are preserved and cannot be changed here."
         bind_context_help(self, topics, "Manage an optional iCloud calendar directly. "
                           "The local calendar is not uploaded or synchronized.",
                           title="iCloud Calendar Help")
+        occurrence = meeting.get("occurrence") if meeting else None
+        if occurrence is not None:
+            self.inputs["start_date"].ChangeValue(self.date_format.format(occurrence.start))
+            self.inputs["start_time"].ChangeValue(occurrence.start.strftime("%H:%M"))
+            self.inputs["zone"].ChangeValue(occurrence.zone or "")
+            self.inputs["end_date"].ChangeValue("")
+            self.inputs["end_time"].ChangeValue("")
+            repeat = meeting.get("repeat")
+            fields = draft_repeat_fields(repeat, occurrence.start) if repeat else None
+            if fields:
+                choice, interval, count = fields
+                self.repeat.SetStringSelection(choice)
+                self.inputs["interval"].ChangeValue(str(interval))
+                self.inputs["count"].ChangeValue(str(count))
+                self.status.SetValue(
+                    f"Unsaved draft with the invitation's repeat: {repeat.describe()}. Review the "
+                    "date, time zone and repeat, and enter the end date and time. "
+                    "No invitations were imported."
+                )
+            elif repeat:
+                self.status.SetValue(
+                    "Unsaved single-occurrence draft. Review the date and time zone and enter "
+                    f"the end date and time. The invitation's repeat ({repeat.describe()}) "
+                    f"could not be filled in because {FORM_REPEAT_LIMITS}; set it yourself. "
+                    "No invitations were imported."
+                )
+            else:
+                self.status.SetValue(
+                    "Unsaved single-occurrence draft. Review the date and time zone and enter "
+                    "the end date and time. No repeating schedule or invitations were imported."
+                )
         self._enable()
 
     def _text(self, root, key, label, value="", style=0):
@@ -277,11 +396,11 @@ class ICloudDialog(wx.Dialog):
         for control in (self.account_button, self.connect_button, self.calendar_choice,
                         self.refresh_button, self.create_calendar_button, self.event_list,
                         self.load_button, self.delete_button, self.add_button, self.save_button,
-                        self.repeat, self.duration,
+                        self.repeat, self.duration, self.all_day,
                         self.select_contacts_button, self.clear_contacts_button,
                         self.recipient_email, self.add_recipient_button,
                         self.remove_recipient_button, self.participants_list,
-                        self.invite_check, *self.inputs.values()):
+                        self.invite_check, *self.inputs.values(), *self.event_choices.values()):
             control.Enable(idle)
         self.connect_button.Enable(idle and self.client is None)
         self.calendar_choice.Enable(idle and bool(self.calendars))
@@ -301,8 +420,32 @@ class ICloudDialog(wx.Dialog):
         repeating = self.repeat.GetSelection() != 0
         self.inputs["interval"].Enable(idle and repeating)
         self.inputs["count"].Enable(idle and repeating)
+        self.all_day.Enable(idle and self.loaded_event is None)
+        for control in (self.inputs["start_time"], self.inputs["end_time"],
+                        self.inputs["zone"], self.duration):
+            control.Enable(idle and not self.all_day.GetValue())
+        for name, control in self.event_choices.items():
+            value = (self.loaded_details or {}).get(name, "")
+            control.Enable(idle and value in dict(cloud.EDITABLE_OPTIONS[name]))
+        self.inputs["categories"].Enable(
+            idle and (self.loaded_details or {}).get("categories", "") is not None)
+        if (self.loaded_details or {}).get("recurrence_locked"):
+            for control in (self.inputs["start_date"], self.inputs["start_time"],
+                            self.inputs["end_date"], self.inputs["end_time"],
+                            self.inputs["zone"], self.inputs["interval"], self.inputs["count"],
+                            self.duration, self.repeat):
+                control.Enable(False)
+
+    def on_all_day(self, _event):
+        if self.all_day.GetValue():
+            self.duration.SetSelection(0)
+        self._enable()
 
     def on_repeat(self, _event):
+        if (self.repeat.GetStringSelection() == "Custom (preserved)"
+                and not (self.loaded_details or {}).get("recurrence_locked")):
+            self.repeat.SetSelection(0)
+            self.status.SetValue("Custom recurrence can only be preserved on a loaded event.")
         if self.repeat.GetSelection() != 0 and self.inputs["count"].GetValue().strip() == "1":
             self.inputs["count"].SetValue("2")
         self._enable()
@@ -369,11 +512,16 @@ class ICloudDialog(wx.Dialog):
         self.failure_message = failure_message
         self.status.SetValue("Working with iCloud. Please wait.")
         if self._previous_focus is not None and self.IsDescendant(self._previous_focus):
-            self.status.SetFocus()
+            _safe_set_focus(self.status)
         self._enable()
         self.timer.Start(100)
 
     def _finish(self, _event):
+        if self._closing:
+            self.timer.Stop()
+            return
+        if self._closing:
+            return
         if self.future is None or not self.future.done():
             return
         self.timer.Stop()
@@ -383,11 +531,14 @@ class ICloudDialog(wx.Dialog):
         try:
             result = future.result()
         except cloud.ICloudConflict as exc:
+            self._connection_verified = False
             self._show_conflict(exc)
         except cloud.ICloudError as exc:
+            self._connection_verified = False
             self.loaded_event = self.loaded_version = self.loaded_details = None
             self.status.SetValue(str(exc))
         except Exception:  # noqa: BLE001 - provider exceptions can expose private data
+            self._connection_verified = False
             self.loaded_event = self.loaded_version = self.loaded_details = None
             self.status.SetValue(
                 self.failure_message or
@@ -396,6 +547,7 @@ class ICloudDialog(wx.Dialog):
             )
         else:
             callback(result)
+            self._connection_verified = self.client is not None
             failed = False
         if failed and self.saved_account and self.client is None:
             self.connect_button.Show()
@@ -405,8 +557,7 @@ class ICloudDialog(wx.Dialog):
         self.Layout()
         if not failed and wx.Window.FindFocus() == self.status:
             target = self._focus_after or self._previous_focus
-            if target is not None and target.IsEnabled():
-                target.SetFocus()
+            _safe_set_focus(target)
         self._previous_focus = self._focus_after = None
 
     def _show_conflict(self, error):
@@ -416,13 +567,31 @@ class ICloudDialog(wx.Dialog):
             return
         current = error.current
         draft = {key: self.inputs[key].GetValue()
-                 for key in ("title", "zone", "interval", "count")}
+                 for key in ("title", "zone", "interval", "count",
+                             "location", "description", "meeting_url", "categories")}
+        if (self.loaded_details or {}).get("categories", "") is None:
+            draft["categories"] = None
         draft.update(start=self._draft_datetime("start"), end=self._draft_datetime("end"))
         draft["repeat"] = self.repeat.GetStringSelection()
+        draft["all_day"] = self.all_day.GetValue()
+        draft["choice_labels"] = {name: control.GetStringSelection()
+                                  for name, control in self.event_choices.items()}
         def describe(values):
+            when = ("All day" if values.get("all_day") else values["zone"])
+            labels = values.get("choice_labels") or {
+                name: dict(cloud.EDITABLE_OPTIONS[name]).get(
+                    values.get(name, ""), "Other (preserved; edit in Apple Calendar)")
+                for name in cloud.EDITABLE_OPTIONS}
             return (f"{values['title']}\n{values['start']} to {values['end']} "
-                    f"({values['zone']})\n{values['repeat']}; every {values['interval']}, "
-                    f"{values['count']} occurrences")
+                    f"({when})\n{values['repeat']}; every {values['interval']}, "
+                    f"{values['count']} occurrences\n"
+                    f"Location: {values.get('location', '')}\n"
+                    f"Description: {values.get('description', '')}\n"
+                    f"Meeting link: {values.get('meeting_url', '')}\n"
+                    f"Categories: {values.get('categories') if values.get('categories') is not None else 'Unsupported (preserved)'}\n"
+                    f"Availability: {labels['availability']}; Privacy: {labels['privacy']}; "
+                    f"Status: {labels['event_status']}; Priority: {labels['priority']}; "
+                    f"Reminder: {labels['reminder']}")
         choice = wx.MessageBox(
             "The iCloud event changed. Nothing was saved or deleted.\n\n"
             f"Current iCloud version:\n{describe(self._display_details(current))}\n\n"
@@ -435,7 +604,19 @@ class ICloudDialog(wx.Dialog):
         self.loaded_details = current
         if choice == wx.NO:
             self._fill(current)
-        self.status.SetValue("Conflict reviewed. No change was sent.")
+        else:
+            if current.get("categories", "") is None:
+                self.inputs["categories"].SetValue("")
+            for name, control in self.event_choices.items():
+                if current.get(name, "") not in dict(cloud.EDITABLE_OPTIONS[name]):
+                    control.SetStringSelection("Other (preserved; edit in Apple Calendar)")
+        if (choice != wx.NO and (current.get("categories", "") is None or any(
+                current.get(name, "") not in dict(options)
+                for name, options in cloud.EDITABLE_OPTIONS.items()))):
+            self.status.SetValue("Conflict reviewed. Unsupported iCloud options and categories "
+                                 "are preserved instead of the corresponding draft values.")
+        else:
+            self.status.SetValue("Conflict reviewed. No change was sent.")
 
     def on_account(self, _event):
         if not wx.LaunchDefaultBrowser(APPLE_ACCOUNT_URL):
@@ -445,6 +626,7 @@ class ICloudDialog(wx.Dialog):
         self.on_connect(None)
 
     def on_connect(self, _event):
+        self._connection_verified = False
         if self.saved_account:
             from .icloud_account import ICloudAccountError, account_for_window
 
@@ -639,7 +821,11 @@ class ICloudDialog(wx.Dialog):
                         if isinstance(value, datetime):
                             return self.date_format.format_datetime(value)
                         return self.date_format.format(value)
-                    labels.append(f"{display(start)} to {display(end)} — "
+                    all_day = type(start) is date and type(end) is date and end > start
+                    if all_day:
+                        end -= timedelta(days=1)
+                    labels.append(f"{display(start)} to {display(end)}"
+                                  f"{' (all day)' if all_day else ''} — "
                                   f"{component.get('summary', '(Untitled)')}")
                 except (ValueError, KeyError, TypeError, AttributeError):
                     labels.append("Unsupported event; open in Apple Calendar")
@@ -663,36 +849,71 @@ class ICloudDialog(wx.Dialog):
             self.status.SetValue("Select an event first.")
             return
         event = self.events[index]
-        self._start(lambda: cloud.load_event(event),
+        self._start(lambda: cloud.load_event(
+            event, allow_all_day=True, allow_complex_recurrence=True),
                     lambda details: self._loaded(event, details))
 
     def _loaded(self, event, details):
         self.loaded_event, self.loaded_version = event, details["version"]
         self.loaded_details = details
         self._fill(details)
-        self.status.SetValue("Event loaded. Changes apply to the entire series.")
+        if details.get("recurrence_locked"):
+            self.status.SetValue("Event loaded. Its custom recurrence is preserved; dates and "
+                                 "repeat cannot be changed here. Edits apply to the series.")
+        else:
+            self.status.SetValue("Event loaded. Changes apply to the entire series.")
         self._focus_after = self.inputs["title"]
 
     def _fill(self, details):
         details = self._display_details(details)
+        self.all_day.SetValue(details.get("all_day", False))
         self.duration.SetSelection(0)
-        for key in ("title", "zone", "interval", "count"):
-            self.inputs[key].SetValue(details[key])
+        for key in ("title", "zone", "interval", "count", "location", "description",
+                    "meeting_url", "categories"):
+            self.inputs[key].SetValue(details.get(key) or "")
         for key in ("start", "end"):
-            day, clock = details[key].rsplit(" ", 1)
+            if details.get("all_day"):
+                day, clock = details[key], ""
+            else:
+                day, clock = details[key].rsplit(" ", 1)
             self.inputs[f"{key}_date"].SetValue(day)
             self.inputs[f"{key}_time"].SetValue(clock)
         self.repeat.SetStringSelection(details["repeat"])
+        for name, control in self.event_choices.items():
+            label = dict(cloud.EDITABLE_OPTIONS[name]).get(
+                details.get(name, ""), "Other (preserved; edit in Apple Calendar)")
+            control.SetStringSelection(label)
+
+    def _choice_values(self):
+        result = {}
+        for name, control in self.event_choices.items():
+            choices = {label: value for value, label in cloud.EDITABLE_OPTIONS[name]}
+            label = control.GetStringSelection()
+            if label in choices:
+                result[name] = choices[label]
+            else:
+                original = (self.loaded_details or {}).get(name)
+                result[name] = (original if original is not None and original not in choices.values()
+                                else cloud.UNSUPPORTED_REMINDER)
+        return result
 
     def _display_details(self, details):
         result = dict(details)
         for key in ("start", "end"):
-            result[key] = self.date_format.format_datetime(
-                datetime.strptime(details[key], "%Y-%m-%d %H:%M"), timespec="minutes"
-            )
+            if details.get("all_day"):
+                value = datetime.strptime(details[key], "%Y-%m-%d")
+                if key == "end":
+                    value -= timedelta(days=1)
+                result[key] = self.date_format.format(value)
+            else:
+                result[key] = self.date_format.format_datetime(
+                    datetime.strptime(details[key], "%Y-%m-%d %H:%M"), timespec="minutes"
+                )
         return result
 
     def _draft_datetime(self, key):
+        if self.all_day.GetValue():
+            return self.inputs[f"{key}_date"].GetValue().strip()
         return f"{self.inputs[f'{key}_date'].GetValue().strip()} {self.inputs[f'{key}_time'].GetValue().strip()}"
 
     def _input_time(self, key):
@@ -707,6 +928,15 @@ class ICloudDialog(wx.Dialog):
         return value.isoformat(" ", timespec="minutes")
 
     def _event_times(self):
+        if self.all_day.GetValue():
+            try:
+                start = self.date_format.parse(self.inputs["start_date"].GetValue())
+                end = self.date_format.parse(self.inputs["end_date"].GetValue())
+                if end < start:
+                    raise ValueError
+                return start.isoformat(), (end + timedelta(days=1)).isoformat()
+            except (ValueError, OverflowError):
+                raise ValueError("Enter valid all-day dates; the last day cannot precede the start.") from None
         start, end = self._input_time("start"), self._input_time("end")
         if end[:10] < start[:10]:
             raise ValueError("The end date cannot be before the start date.")
@@ -717,8 +947,12 @@ class ICloudDialog(wx.Dialog):
     def _ical(self):
         values = {key: control.GetValue() for key, control in self.inputs.items()}
         values["start"], values["end"] = self._event_times()
+        locked = (self.loaded_details or {}).get("recurrence_locked", False)
         return cloud.create_ical(values["title"], values["start"], values["end"], values["zone"],
-                                 self.repeat.GetStringSelection(), values["interval"], values["count"])
+                                 "None" if locked else self.repeat.GetStringSelection(),
+                                 "1" if locked else values["interval"],
+                                 "1" if locked else values["count"],
+                                 all_day=self.all_day.GetValue())
 
     def _confirm(self, action, *, new_event=False):
         title = self.inputs["title"].GetValue()
@@ -726,21 +960,35 @@ class ICloudDialog(wx.Dialog):
         existing_repeat = (self.loaded_details or {}).get("repeat", "None")
         subject = "event series" if repeat != "None" or (
             not new_event and existing_repeat != "None") else "event"
+        day_type = ("All day (end date is inclusive)" if self.all_day.GetValue()
+                    else f"Time zone: {self.inputs['zone'].GetValue()}")
         details = (f"{action} this {subject} on iCloud?\n\nTitle: {title}\n"
                    f"Start: {self._draft_datetime('start')}\nEnd: {self._draft_datetime('end')}\n"
-                   f"Time zone: {self.inputs['zone'].GetValue()}\n"
-                   f"Repeat: {repeat}")
-        if repeat != "None":
+                   f"{day_type}\nRepeat: {repeat}")
+        if repeat not in ("None", "Custom (preserved)"):
             interval = self.inputs["interval"].GetValue()
             count = self.inputs["count"].GetValue()
-            unit = "day" if repeat == "Daily" else "week"
+            unit = {"Daily": "day", "Weekly": "week", "Monthly": "month",
+                    "Yearly": "year"}[repeat]
             details += f", every {interval} {unit}{'' if interval == '1' else 's'}, for {count} occurrences"
+            if repeat in ("Monthly", "Yearly"):
+                details += "; dates that do not exist are skipped"
+        elif repeat == "Custom (preserved)":
+            details += " (dates and repeat cannot be changed here)"
+        details += (f"\nLocation: {self.inputs['location'].GetValue() or 'None'}"
+                    f"\nDescription: {self.inputs['description'].GetValue() or 'None'}"
+                    f"\nMeeting link: {self.inputs['meeting_url'].GetValue() or 'None'}"
+                    f"\nCategories: "
+                    f"{'Unsupported (preserved)' if (self.loaded_details or {}).get('categories', '') is None else self.inputs['categories'].GetValue() or 'None'}")
+        details += "".join(f"\n{label}: {self.event_choices[name].GetStringSelection()}"
+                           for name, label in (("availability", "Availability"), ("privacy", "Privacy"),
+                                               ("event_status", "Status"), ("priority", "Priority"),
+                                               ("reminder", "Reminder")))
         if new_event:
             people = "\n".join(f"{name} <{email}>" for name, email in self.participants) or "None"
             disposition = ("iCloud may send invitations" if self.invite_check.GetValue()
                            else "No invitations; recipients are stored as event description text")
-            details += (f"\nMeeting link: {self.inputs['meeting_url'].GetValue() or 'None'}"
-                        f"\nContacts:\n{people}\n{disposition}.")
+            details += f"\nContacts:\n{people}\n{disposition}."
         if new_event and not self.invite_check.GetValue():
             from .confirmations import confirm
 
@@ -764,16 +1012,41 @@ class ICloudDialog(wx.Dialog):
             else:
                 self.status.SetFocus()
             return
+        if (self.loaded_details or {}).get("recurrence_locked"):
+            self.status.SetValue("This event has a custom recurrence. Refresh events before "
+                                 "creating a new event.")
+            self.status.SetFocus()
+            return
+        if (self.loaded_details or {}).get("categories", "") is None:
+            self.status.SetValue("This event has unsupported categories. Refresh events before "
+                                 "creating a new event.")
+            self.status.SetFocus()
+            return
         participants = tuple(self.participants)
         meeting_url = self.inputs["meeting_url"].GetValue().strip()
+        location = self.inputs["location"].GetValue()
+        description = self.inputs["description"].GetValue()
+        categories = self.inputs["categories"].GetValue()
         send = self.invite_check.GetValue()
+        all_day = self.all_day.GetValue()
+        choice_values = self._choice_values()
+        if any(value not in dict(cloud.EDITABLE_OPTIONS[name])
+               for name, value in choice_values.items()):
+            self.status.SetValue("This loaded event has an unsupported option. "
+                                 "Refresh events before creating a new event.")
+            self.status.SetFocus()
+            return
+        reminder = choice_values.pop("reminder")
+        choices = {name: value for name, value in choice_values.items() if value}
         try:
             start, end = self._event_times()
             values = (self.inputs["title"].GetValue(), start,
                       end, self.inputs["zone"].GetValue(),
                       self.repeat.GetStringSelection(), self.inputs["interval"].GetValue(),
                       self.inputs["count"].GetValue())
-            cloud.create_ical(*values, participants=participants, meeting_url=meeting_url)
+            cloud.create_ical(*values, participants=participants, meeting_url=meeting_url,
+                              location=location, description=description, all_day=all_day,
+                              choices=choices, reminder=reminder, categories=categories)
         except (ValueError, cloud.ICloudError) as exc:
             self.status.SetValue(str(exc))
             self.status.SetFocus()
@@ -789,9 +1062,17 @@ class ICloudDialog(wx.Dialog):
             return
         def create():
             principal = self.principal or (self.client.principal() if send else None)
+            extra = {"all_day": True} if all_day else {}
+            if choices:
+                extra["choices"] = choices
+            if reminder:
+                extra["reminder"] = reminder
+            if categories:
+                extra["categories"] = categories
             return cloud.create_meeting_event(
                 self.calendar, principal, values, participants, meeting_url,
-                send_invitations=send, confirmed_invitations=send)
+                send_invitations=send, confirmed_invitations=send,
+                location=location, description=description, **extra)
 
         self._start(create, lambda result: self._added(result, send))
 
@@ -852,20 +1133,53 @@ class ICloudDialog(wx.Dialog):
 
     def on_save(self, _event):
         try:
+            original = self.loaded_details or {}
+            if original and self.all_day.GetValue() != original.get("all_day", False):
+                raise cloud.ICloudError("The event type changed. Reload it before saving.")
             ical = self._ical()
+            fields = {key: self.inputs[key].GetValue()
+                      for key in ("location", "description", "meeting_url")}
+            if original.get("categories", "") is not None:
+                fields["categories"] = self.inputs["categories"].GetValue()
+            choices = self._choice_values()
+            if any(value not in dict(cloud.EDITABLE_OPTIONS[name])
+                   and value != original.get(name) for name, value in choices.items()):
+                raise cloud.ICloudError("Choose a supported event option before saving.")
+            fields.update(choices)
+            fields = {key: value for key, value in fields.items()
+                      if value != original.get(key, "")}
+            if fields.get("meeting_url") and not cloud.validate_url(fields["meeting_url"]):
+                raise cloud.ICloudError("Enter a valid meeting link or leave it blank.")
+            start, end = self._event_times()
+            schedule = {"start": start, "end": end,
+                        "zone": "" if self.all_day.GetValue() else self.inputs["zone"].GetValue(),
+                        "repeat": self.repeat.GetStringSelection(),
+                        "interval": self.inputs["interval"].GetValue(),
+                        "count": self.inputs["count"].GetValue()}
+            schedule_changed = any(value != original.get(key) for key, value in schedule.items())
+            recurrence_changed = any(schedule[key] != original.get(key)
+                                     for key in ("repeat", "interval", "count"))
+            if original.get("recurrence_locked") and schedule_changed:
+                raise cloud.ICloudError("The custom recurrence changed. Reload the event before saving.")
+            title_changed = self.inputs["title"].GetValue() != original.get("title")
         except (ValueError, cloud.ICloudError) as exc:
             self.status.SetValue(str(exc))
             self.status.SetFocus()
             return
         if self._confirm("Save changes to"):
-            self._start(lambda: cloud.update_event(self.loaded_event, self.loaded_version, ical),
+            self._start(lambda: cloud.update_event(self.loaded_event, self.loaded_version, ical,
+                                                    fields=fields, schedule_changed=schedule_changed,
+                                                    title_changed=title_changed,
+                                                    recurrence_changed=recurrence_changed),
                         self._changed)
 
     def on_delete(self, _event):
         detail = self._display_details(self.loaded_details)
+        day_type = ("All day (end date is inclusive)" if detail.get("all_day")
+                    else f"Time zone: {detail['zone']}")
         notice = (f"Delete this entire event or series from iCloud?\n\n"
                   f"Title: {detail['title']}\nStart: {detail['start']}\nEnd: {detail['end']}\n"
-                  f"Time zone: {detail['zone']}\nRepeat: {detail['repeat']}")
+                  f"{day_type}\nRepeat: {detail['repeat']}")
         if wx.MessageBox(notice, "Confirm iCloud Deletion",
                          wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self) == wx.YES:
             self._start(lambda: cloud.delete_event(self.loaded_event, self.loaded_version),
@@ -886,22 +1200,51 @@ class ICloudDialog(wx.Dialog):
     def on_close(self, event):
         if self.future is not None:
             self.status.SetValue("Wait for the current iCloud operation to finish.")
-            self.status.SetFocus()
+            _safe_set_focus(self.status)
             if isinstance(event, wx.CloseEvent):
                 event.Veto()
             return
+        self._closing = True
         self.timer.Stop()
-        if self.client is not None:
-            self.client.close()
-        self.executor.shutdown(wait=False)
+        if (self.client is not None and self._connection_verified
+                and self.session_owner is not None
+                and self.session_owner.preferences.icloud_draft_after_meeting):
+            self.session_owner.close_icloud_session()
+            self.session_owner.icloud_calendar_session = ICloudCalendarSession(
+                self.client, self.principal, self.calendars, self.executor
+            )
+        else:
+            try:
+                if self.client is not None:
+                    self.client.close()
+            finally:
+                self.executor.shutdown(wait=False)
         self.EndModal(wx.ID_CANCEL)
 
 
-def open_icloud(parent, meeting=None, calendar_url=None):
+def open_icloud(parent, meeting=None, calendar_url=None, *, require_session=False):
     from .icloud_account import account_for_window
 
+    owner = parent
+    while owner is not None and not hasattr(owner, "icloud_calendar_session"):
+        owner = owner.GetParent()
+    if require_session and (owner is None or owner.icloud_calendar_session is None
+                            or not owner.preferences.icloud_draft_after_meeting):
+        return
     account = account_for_window(parent)
-    with ICloudDialog(parent, meeting=meeting, account=account, calendar_url=calendar_url) as dialog:
-        if dialog.saved_account:
+    with ICloudDialog(parent, meeting=meeting, account=account, calendar_url=calendar_url,
+                      session_owner=owner) as dialog:
+        session = owner.icloud_calendar_session if owner is not None else None
+        if require_session and (session is None or not owner.preferences.icloud_draft_after_meeting):
+            dialog.executor.shutdown(wait=False)
+            return
+        if session is not None:
+            owner.icloud_calendar_session = None
+            dialog.executor.shutdown(wait=False)
+            dialog.executor = session.executor
+            dialog._connected((session.client, session.principal, session.calendars))
+            dialog._connection_verified = True
+            dialog._enable()
+        elif dialog.saved_account:
             wx.CallAfter(dialog.start_saved_connection)
         dialog.ShowModal()

@@ -141,6 +141,7 @@ def test_refresh_targets_current_view():
     frame = SimpleNamespace(
         current_view="meetings",
         reload=lambda: calls.append("meetings"),
+        folder_sync=SimpleNamespace(reason=lambda: "Not configured"),
         view_panels={
             "events": SimpleNamespace(on_refresh=lambda _event: calls.append("events")),
             "contacts": contacts,
@@ -154,6 +155,19 @@ def test_refresh_targets_current_view():
     contacts.book = object()
     MainFrame.refresh_current_view(frame)
     assert calls == ["meetings", "events", "find books", "contacts"]
+
+
+def test_refresh_requests_sync_when_configured():
+    calls = []
+    frame = SimpleNamespace(
+        current_view="meetings",
+        reload=lambda: calls.append("refresh"),
+        folder_sync=SimpleNamespace(
+            reason=lambda: "", sync_now=lambda: calls.append("sync")
+        ),
+    )
+    MainFrame.refresh_current_view(frame)
+    assert calls == ["refresh", "sync"]
 
 
 def test_switch_view_activates_and_focuses_target():
@@ -211,11 +225,13 @@ def test_forced_close_waits_to_release_busy_contacts_client():
         view_panels={"contacts": panel}, calendar_view_store=None,
         contacts_view_client=SimpleNamespace(close=lambda: events.append("client closed")),
         tray=None, reminder_scheduler=None,
+        folder_sync=SimpleNamespace(close=lambda: events.append("sync closed")),
+        close_icloud_session=lambda: None,
         library=SimpleNamespace(close=lambda: events.append("library closed")),
     )
     event = SimpleNamespace(CanVeto=lambda: False, Skip=lambda: events.append("skip"))
     MainFrame.on_close(frame, event)
-    assert events == ["shutdown", "library closed", "skip"]
+    assert events == ["sync closed", "shutdown", "library closed", "skip"]
     future.set_result(None)
     assert events[-1] == "client closed"
 
@@ -227,14 +243,19 @@ def test_main_window_switches_real_calendar_and_contacts_views(tmp_path, monkeyp
 
     app = wx.GetApp() or wx.App(False)
     closed = []
-    client = SimpleNamespace(close=lambda: closed.append(True))
+    client = SimpleNamespace(close=lambda: closed.append(True), session=object())
+    created_on = []
 
     class Backend:
         ContactsError = type("ContactsError", (Exception,), {})
         ContactsConflict = type("ContactsConflict", (ContactsError,), {})
 
         @staticmethod
-        def discover_books(_client):
+        def discover_books(lazy):
+            # Like the real backend, use the client; it is created on this worker thread.
+            assert lazy.session is client.session
+            import threading
+            created_on.append(threading.current_thread() is threading.main_thread())
             return []
 
     panel_type = icloud_contacts_ui.ContactsPanel
@@ -274,6 +295,7 @@ def test_main_window_switches_real_calendar_and_contacts_views(tmp_path, monkeyp
         frame.Close()
         app.ProcessPendingEvents()
     assert closed == [True]
+    assert created_on == [False]  # the iCloud client is never built on the UI thread
 
 
 def test_escape_clears_search_without_consuming_other_keys(frame):
@@ -387,17 +409,15 @@ def test_update_check_and_releases_page_are_distinct_palette_commands(frame):
         assert update not in palette.filtered
 
 
-def test_support_email_and_public_issue_are_distinct_commands(frame, monkeypatch):
+def test_support_email_is_the_only_support_command(frame, monkeypatch):
     from perspective_meetings import support_ui
 
     opened = []
     monkeypatch.setattr(support_ui, "open_support", opened.append)
     support = next(command for command in frame.commands
                    if command.title == "Get Help from Support")
-    issue = next(command for command in frame.commands
-                 if command.title == "Report a Problem")
     assert support.shortcut == "Ctrl+Alt+F2"
-    assert support is not issue
+    assert not any(command.title == "Report a Problem" for command in frame.commands)
     frame.execute(support)
     assert opened == [frame]
 
@@ -419,8 +439,8 @@ def test_whats_new_is_an_offline_help_command_and_appears_in_palette(frame, monk
     monkeypatch.setattr(wx.Dialog, "ShowModal", show_modal)
     frame.execute(command)
     assert shown == [("What's New", WHATS_NEW)]
-    assert "not implemented" in shown[0][1]
-    assert "Automatic synchronization and update installation are not implemented" in shown[0][1]
+    assert "Windows meeting-folder sync" in shown[0][1]
+    assert "Meeting-folder sync is not a backup" in shown[0][1]
 
 
 def test_about_credits_partnership_and_links_require_confirmation(frame, monkeypatch):
@@ -435,7 +455,7 @@ def test_about_credits_partnership_and_links_require_confirmation(frame, monkeyp
     def show_modal(dialog):
         body = next(child for child in dialog.GetChildren() if isinstance(child, wx.TextCtrl))
         assert not body.IsEditable()
-        assert "Perspective Meetings for Windows 2.0.0" in body.GetValue()
+        assert "Perspective Meetings for Windows 2.1.0" in body.GetValue()
         assert "partnership with Techopolis" in body.GetValue()
         assert "Michael Doise" in body.GetValue()
         assert "Taylor Arndt" in body.GetValue()
@@ -445,7 +465,6 @@ def test_about_credits_partnership_and_links_require_confirmation(frame, monkeyp
         assert "recurring-ical-events and x-wr-timezone" in body.GetValue()
         assert "GNU LGPL version 3 or later" in body.GetValue()
         assert "QUILL Tasks" in body.GetValue()
-        assert "not yet implemented" in body.GetValue()
         buttons = {child.GetLabel(): child for child in dialog.GetChildren()
                    if isinstance(child, wx.Button)}
         dialogs.append(set(buttons))
@@ -460,6 +479,8 @@ def test_about_credits_partnership_and_links_require_confirmation(frame, monkeyp
     assert "Open Apple source &repository..." in dialogs[0]
     assert "Open Perspective &apps..." in dialogs[0]
     assert "Open &QUILL project..." in dialogs[0]
+    assert "Open Privacy Polic&y..." in dialogs[0]
+    assert "Open Perspective Meetings &homepage..." in dialogs[0]
     assert opened == ["https://techopolis.app/", "https://www.perspectiveconnect.com/"]
     assert messages[-1][1] == "Could not open website"
 
@@ -527,12 +548,17 @@ def test_calendar_command_uses_the_local_database_location(frame, monkeypatch):
 
 
 def test_remote_calendar_commands_are_hidden_in_release(frame, monkeypatch):
+    from perspective_meetings import features
+
     frame.database_path = Path("example.sqlite3")
     assert not {"Google Calendar", "Outlook Calendar"} & {command.title for command in frame.commands}
     module = ModuleType("perspective_meetings.google_ui")
     calls = []
     module.open_google = lambda parent, data_dir: calls.append((parent, data_dir))
     monkeypatch.setitem(sys.modules, module.__name__, module)
+    with pytest.raises(ValueError, match="unavailable"):
+        frame.open_google()
+    monkeypatch.setattr(features, "SHOW_GOOGLE_INTEGRATIONS", True)
     frame.open_google()
     assert calls == [(frame, Path("."))]
 
@@ -552,12 +578,10 @@ def test_icloud_command_opens_session(frame, monkeypatch):
 def test_icloud_contacts_menu_opens_independent_session(frame, monkeypatch):
     calls = []
     monkeypatch.setattr(frame, "switch_view", lambda view: calls.append(view))
-    command = next(command for command in frame.commands if command.title == "iCloud Contacts")
-    item = next(item for item, registered in frame.menu_items if registered is command)
-    assert "Experimental" not in item.GetItemLabel()
+    command = next(command for command in frame.commands if command.title == "iCloud Contacts View")
     frame.execute(command)
     assert calls == ["contacts"]
-    assert any("ont" in frame.GetMenuBar().GetMenuLabel(index).casefold()
+    assert not any("ont" in frame.GetMenuBar().GetMenuLabel(index).casefold()
                for index in range(frame.GetMenuBar().GetMenuCount()))
 
 
@@ -590,6 +614,174 @@ def test_icloud_meeting_command_prefills_fresh_meeting_without_sending(frame, mo
     assert calls == [(frame, {"name": "Updated", "url": "https://example.org/new"})]
     frame.search.SetValue("no meeting matches this")
     assert command.reason()
+
+
+@pytest.mark.parametrize(("enabled", "connected"), [(False, True), (True, False), (True, True)])
+def test_new_meeting_opens_draft_only_with_enabled_verified_session(
+        frame, monkeypatch, enabled, connected):
+    class NewMeeting:
+        def __init__(self, parent):
+            self.parent = parent
+            self.saved_id = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ShowModal(self):
+            self.saved_id = self.parent.library.add_meeting("New meeting", "https://example.org/new")
+            return wx.ID_OK
+
+    calls = []
+    module = ModuleType("perspective_meetings.icloud_ui")
+    module.open_icloud = lambda parent, meeting: calls.append((parent, meeting))
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.setattr("perspective_meetings.app.MeetingDialog", NewMeeting)
+    frame.preferences = Preferences(icloud_draft_after_meeting=enabled)
+    if connected:
+        frame.icloud_calendar_session = SimpleNamespace(close=lambda: None)
+    frame.new_meeting()
+    assert calls == ([(frame, {"name": "New meeting", "url": "https://example.org/new"})]
+                     if enabled and connected else [])
+    assert any(item["name"] == "New meeting" for item in frame.library.list_meetings())
+
+
+def _invitation_meeting_dialog(occurrence, repeat, link="https://zoom.us/j/1?pwd=SECRET",
+                               saved_link=None):
+    class NewMeeting:
+        def __init__(self, parent):
+            self.parent = parent
+            self.saved_id = None
+            self.invitation_used = True
+            self.invitation_occurrence = occurrence
+            self.invitation_repeat = repeat
+            self.invitation_link = link
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ShowModal(self):
+            self.saved_id = self.parent.library.add_meeting("Team Sync", saved_link or link)
+            return wx.ID_OK
+
+    return NewMeeting
+
+
+def _local_event_harness(frame, monkeypatch, answers, *, icloud=False):
+    events = []
+    calendar = ModuleType("perspective_meetings.calendar_ui")
+    calendar.open_calendar = (lambda parent, database_path, meeting=None, *, quick=False:
+                              events.append(("calendar", parent, database_path, meeting, quick)))
+    monkeypatch.setitem(sys.modules, calendar.__name__, calendar)
+    icloud_module = ModuleType("perspective_meetings.icloud_ui")
+    icloud_module.open_icloud = (lambda parent, meeting, **kwargs:
+                                 events.append(("icloud", meeting)))
+    monkeypatch.setitem(sys.modules, icloud_module.__name__, icloud_module)
+    answers = iter(answers)
+
+    def message_box(message, caption, style, parent):
+        events.append(("ask", message, caption, style, parent))
+        return next(answers)
+
+    monkeypatch.setattr(wx, "MessageBox", message_box)
+    monkeypatch.setattr(frame.list, "SetFocus", lambda: events.append(("focus", "list")))
+    frame.database_path = Path("example.sqlite3")
+    frame.preferences = Preferences(icloud_draft_after_meeting=icloud)
+    if icloud:
+        frame.icloud_calendar_session = SimpleNamespace(close=lambda: None)
+    return events
+
+
+def test_new_meeting_from_invitation_asks_then_opens_local_event_before_icloud(
+        frame, monkeypatch):
+    from datetime import date, datetime
+
+    from perspective_meetings.invitation import Occurrence, Repeat
+
+    occurrence = Occurrence(datetime(2027, 1, 13, 9, 0), None)
+    repeat = Repeat("daily", 1, count=365)
+    monkeypatch.setattr("perspective_meetings.app.MeetingDialog",
+                        _invitation_meeting_dialog(occurrence, repeat))
+    events = _local_event_harness(frame, monkeypatch, [wx.YES, wx.NO], icloud=True)
+    frame.new_meeting()
+
+    assert [event[0] for event in events] == ["ask", "calendar", "focus", "ask"]
+    _kind, message, caption, style, parent = events[0]
+    assert message == (
+        "Create a local Calendar event for Team Sync on Wednesday, January 13, 2027 at "
+        "9:00 AM (the invitation's time zone is unknown), repeating every day, 365 "
+        "occurrences? You can review it before saving.")
+    assert caption == "Create local Calendar event?"
+    assert style & wx.NO_DEFAULT and style & wx.YES_NO
+    assert parent is frame
+    assert "zoom" not in message and "SECRET" not in message
+    _kind, parent, database_path, meeting, quick = events[1]
+    assert parent is frame and database_path == Path("example.sqlite3") and quick is True
+    assert meeting == {"name": "Team Sync", "url": "https://zoom.us/j/1?pwd=SECRET",
+                       "occurrence": occurrence, "repeat": repeat}
+    # The existing iCloud draft question follows, unchanged.
+    assert events[3][2] == "Open iCloud draft?"
+    assert date(2027, 1, 13) == meeting["occurrence"].start.date()
+
+
+def test_new_meeting_local_event_converts_known_zone_and_no_keeps_icloud_flow(
+        frame, monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from perspective_meetings.invitation import Occurrence
+
+    occurrence = Occurrence(datetime(2027, 1, 13, 9, 0), "America/New_York")
+    monkeypatch.setattr("perspective_meetings.app.MeetingDialog",
+                        _invitation_meeting_dialog(occurrence, None))
+    events = _local_event_harness(frame, monkeypatch, [wx.NO, wx.YES], icloud=True)
+    frame.new_meeting()
+
+    assert [event[0] for event in events] == ["ask", "focus", "ask", "icloud"]
+    local = datetime(2027, 1, 13, 9, 0, tzinfo=ZoneInfo("America/New_York")).astimezone()
+    assert (f"{local:%B} {local.day}, {local.year} at "
+            + local.strftime("%I:%M %p").lstrip("0") + " your time?") in events[0][1]
+    assert "repeating" not in events[0][1]
+    assert events[3][1]["occurrence"] == occurrence
+
+
+def test_new_meeting_local_event_prefill_is_timezone_aware(frame, monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from perspective_meetings.invitation import Occurrence
+
+    occurrence = Occurrence(datetime(2027, 1, 13, 9, 0), "Europe/London")
+    monkeypatch.setattr("perspective_meetings.app.MeetingDialog",
+                        _invitation_meeting_dialog(occurrence, None))
+    events = _local_event_harness(frame, monkeypatch, [wx.YES])
+    frame.new_meeting()
+    passed = events[1][3]["occurrence"]
+    assert passed.zone == "Europe/London"
+    assert passed.start == datetime(2027, 1, 13, 9, 0, tzinfo=ZoneInfo("Europe/London"))
+
+
+@pytest.mark.parametrize("case", ["no occurrence", "link changed", "no storage"])
+def test_new_meeting_does_not_ask_for_local_event(frame, monkeypatch, case):
+    from datetime import datetime
+
+    from perspective_meetings.invitation import Occurrence
+
+    occurrence = None if case == "no occurrence" else Occurrence(datetime(2027, 1, 13, 9, 0), None)
+    monkeypatch.setattr(
+        "perspective_meetings.app.MeetingDialog",
+        _invitation_meeting_dialog(occurrence, None, saved_link=(
+            "https://zoom.us/j/2" if case == "link changed" else None)))
+    events = _local_event_harness(frame, monkeypatch, [])
+    if case == "no storage":
+        frame.database_path = None
+    frame.new_meeting()
+    assert events == []
 
 
 def test_meeting_buttons_follow_selection_and_filter(frame):
@@ -1224,6 +1416,108 @@ def test_minimize_to_tray_is_opt_in_and_close_quits(tmp_path, monkeypatch):
         frame.Close()
         app.ProcessPendingEvents()
     assert destroyed == [True]
+
+
+def test_release_hides_google_and_preserves_existing_opt_in(tmp_path, monkeypatch):
+    from perspective_meetings import features
+    from perspective_meetings.settings import save_preferences
+
+    monkeypatch.setattr(features, "SHOW_GOOGLE_INTEGRATIONS", False)
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", True)
+    app = wx.GetApp() or wx.App(False)
+    save_preferences(tmp_path / "preferences.json", Preferences(beta_features_enabled=True))
+    frame = MainFrame(Library(":memory:"), tmp_path / "meetings.sqlite3")
+    try:
+        assert not any("Google" in command.title for command in frame.commands)
+        with PreferencesDialog(frame) as dialog:
+            assert not dialog.beta_features_enabled.IsShown()
+            assert not dialog.google_account_button.IsShown()
+            monkeypatch.setattr(dialog, "EndModal", lambda _result: None)
+            dialog.on_save(None)
+        assert load_preferences(tmp_path / "preferences.json").beta_features_enabled
+        with pytest.raises(ValueError, match="unavailable"):
+            frame.open_google_beta()
+    finally:
+        frame.Close()
+        app.ProcessPendingEvents()
+
+
+def test_google_beta_requires_opt_in_and_restart(tmp_path, monkeypatch):
+    from perspective_meetings import features
+
+    monkeypatch.setattr(features, "SHOW_GOOGLE_INTEGRATIONS", True)
+    app = wx.GetApp() or wx.App(False)
+    database_path = tmp_path / "meetings.sqlite3"
+    frame = MainFrame(Library(":memory:"), database_path)
+    try:
+        assert "Google Calendar Editor" not in [command.title for command in frame.commands]
+        assert "Google Contacts" not in [command.title for command in frame.commands]
+        with PreferencesDialog(frame) as dialog:
+            assert not dialog.beta_features_enabled.GetValue()
+            dialog.beta_features_enabled.SetValue(True)
+            monkeypatch.setattr(dialog, "EndModal", lambda _result: None)
+            dialog.on_save(None)
+        assert load_preferences(tmp_path / "preferences.json").beta_features_enabled
+        assert "Google Calendar Editor" not in [command.title for command in frame.commands]
+    finally:
+        frame.Close()
+        app.ProcessPendingEvents()
+
+    frame = MainFrame(Library(":memory:"), database_path)
+    try:
+        command = next(command for command in frame.commands
+                       if command.title == "Google Calendar Editor")
+        assert not command.reason()
+        calls = []
+        module = ModuleType("perspective_meetings.google_beta_ui")
+        module.open_google_beta = lambda parent, data_dir: calls.append((parent, data_dir))
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+        frame.open_google_beta()
+        assert calls == [(frame, tmp_path)]
+        contacts_command = next(command for command in frame.commands
+                                if command.title == "Google Contacts")
+        contacts = ModuleType("perspective_meetings.google_contacts_ui")
+        contacts.open_google_contacts = lambda parent, data_dir: calls.append((parent, data_dir))
+        monkeypatch.setitem(sys.modules, contacts.__name__, contacts)
+        frame.open_google_contacts()
+        assert calls[-1] == (frame, tmp_path)
+        frame.apply_preferences(Preferences(beta_features_enabled=False))
+        assert "Enable Google integrations" in command.reason()
+        assert "Enable Google integrations" in contacts_command.reason()
+        with pytest.raises(ValueError, match="Enable Google integrations"):
+            frame.open_google_beta()
+        with pytest.raises(ValueError, match="Enable Google integrations"):
+            frame.open_google_contacts()
+    finally:
+        frame.Close()
+        app.ProcessPendingEvents()
+
+
+def test_privacy_policy_help_action(frame, monkeypatch):
+    from perspective_meetings.google_privacy import PRIVACY_URL
+
+    calls = []
+    monkeypatch.setattr(frame, "open_site", lambda message, url: calls.append((message, url)))
+    command = next(command for command in frame.commands if command.title == "Privacy Policy")
+    frame.execute(command)
+    assert calls == [("Open the Privacy Policy in your browser?", PRIVACY_URL)]
+
+
+def test_about_privacy_policy_action(frame, monkeypatch):
+    from perspective_meetings.google_privacy import PRIVACY_URL
+
+    calls = []
+    monkeypatch.setattr(frame, "open_site", lambda message, url, parent: calls.append((message, url)))
+
+    def show_modal(dialog):
+        button = next(child for child in dialog.GetChildren()
+                      if isinstance(child, wx.Button) and child.GetLabel() == "Open Privacy Polic&y...")
+        button.GetEventHandler().ProcessEvent(wx.CommandEvent(wx.wxEVT_BUTTON, button.GetId()))
+        return wx.ID_CLOSE
+
+    monkeypatch.setattr(wx.Dialog, "ShowModal", show_modal)
+    frame.about()
+    assert calls == [("Open the Privacy Policy in your browser?", PRIVACY_URL)]
 
 
 def test_reminder_preferences_are_accessible_editable_and_validated(tmp_path, monkeypatch):

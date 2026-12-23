@@ -22,6 +22,8 @@ class Preferences:
     icloud_reminders_enabled: bool = False
     date_format: str = "windows"
     auto_paste_clipboard_links: bool = False
+    beta_features_enabled: bool = False
+    icloud_draft_after_meeting: bool = False
 
     def __init__(
         self,
@@ -36,6 +38,8 @@ class Preferences:
         reminder_lead_minutes: tuple[int, ...] = (15,),
         reminder_snooze_minutes: int = 5,
         icloud_reminders_enabled: bool = False,
+        beta_features_enabled: bool = False,
+        icloud_draft_after_meeting: bool = False,
     ):
         if reminder_notifications is not None and type(reminder_notifications) is not bool:
             raise ValueError("Preferences must contain true or false values.")
@@ -60,6 +64,8 @@ class Preferences:
             "icloud_reminders_enabled": icloud_reminders_enabled,
             "date_format": date_format,
             "auto_paste_clipboard_links": auto_paste_clipboard_links,
+            "beta_features_enabled": beta_features_enabled,
+            "icloud_draft_after_meeting": icloud_draft_after_meeting,
         }
         for name, value in values.items():
             object.__setattr__(self, name, value)
@@ -76,6 +82,8 @@ class Preferences:
             "start_at_sign_in",
             "icloud_reminders_enabled",
             "auto_paste_clipboard_links",
+            "beta_features_enabled",
+            "icloud_draft_after_meeting",
         )
         if any(type(getattr(self, name)) is not bool for name in boolean_fields):
             raise ValueError("Preferences must contain true or false values.")
@@ -121,9 +129,11 @@ def load_preferences(path: Path) -> Preferences:
         legacy_date_keys = notification_keys | {"date_format"}
         legacy_current_keys = legacy_date_keys | {"auto_paste_clipboard_links"}
         current_keys = set(asdict(Preferences()))
+        previous_keys = current_keys - {"icloud_draft_after_meeting"}
+        previous_without_beta = previous_keys - {"beta_features_enabled"}
         if not isinstance(data, dict) or set(data) not in (
             legacy_keys, startup_keys, notification_keys, legacy_date_keys,
-            legacy_current_keys, current_keys,
+            legacy_current_keys, previous_without_beta, previous_keys, current_keys,
         ):
             raise ValueError("Unrecognized preferences.")
         if "tray_enabled" in data:
@@ -148,6 +158,8 @@ def load_preferences(path: Path) -> Preferences:
         data.setdefault("reminder_lead_minutes", (15,))
         data.setdefault("reminder_snooze_minutes", 5)
         data.setdefault("icloud_reminders_enabled", False)
+        data.setdefault("beta_features_enabled", False)
+        data.setdefault("icloud_draft_after_meeting", False)
         if isinstance(data.get("reminder_lead_minutes"), list):
             data["reminder_lead_minutes"] = tuple(data["reminder_lead_minutes"])
         return Preferences(**data)

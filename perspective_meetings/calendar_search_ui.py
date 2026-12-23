@@ -74,7 +74,7 @@ class CalendarSearchDialog(wx.Dialog):
         root.Add(wx.StaticText(self, label="Search &text:"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.query = wx.TextCtrl(self, style=wx.TE_PROCESS_ENTER)
         root.Add(self.query, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
-        root.Add(wx.StaticText(self, label="Search &source:"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
+        root.Add(wx.StaticText(self, label="Search s&ource:"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         current_label = (f"Current source ({current_source})"
                          if current_source in ("Local", "iCloud", "Combined")
                          else f"Current source ({current_source}; search not supported)")
@@ -86,7 +86,7 @@ class CalendarSearchDialog(wx.Dialog):
                  0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.start = wx.TextCtrl(self, value=self.date_format.format(current_date))
         root.Add(self.start, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
-        root.Add(wx.StaticText(self, label=f"&Through date ({self.date_format.label}):"),
+        root.Add(wx.StaticText(self, label=f"Thro&ugh date ({self.date_format.label}):"),
                  0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         end = current_date + timedelta(days=min(30, date.max.toordinal() - current_date.toordinal()))
         self.end = wx.TextCtrl(self, value=self.date_format.format(end))
@@ -125,7 +125,7 @@ class CalendarSearchDialog(wx.Dialog):
             self.query: "Enter text to match without regard to case in titles, descriptions, "
                         "or participants. Local events do not store descriptions or participants.",
             self.source: "Choose the current supported source or Local and iCloud. "
-                         "Google, Outlook, and All cannot be searched here.",
+                         "Only Local, iCloud, and Combined can be searched here.",
             self.start: "Enter the inclusive first event start date using the displayed date format.",
             self.end: "Enter the inclusive last event start date. Long searches can be truncated.",
             self.search_button: "Search the selected sources without changing any events. "

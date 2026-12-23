@@ -172,3 +172,46 @@ def test_monitor_start_failure_is_reported(app):
     finally:
         dialog.Destroy()
         app.ProcessPendingEvents()
+
+
+def test_deferred_destroy_stops_the_timer_and_check(app):
+    """Destroy() of a top-level window is deferred; the timer must stop at once anyway."""
+    entered, release = threading.Event(), threading.Event()
+
+    class Checker:
+        def check_configuration(self):
+            pass
+
+        def check(self):
+            entered.set()
+            release.wait(5)
+            raise UpdateError("late")
+
+    dialog = UpdateCheckDialog(None, Checker())
+    try:
+        dialog.on_check(None)
+        assert entered.wait(5)
+        assert dialog._timer.IsRunning()
+        timer = dialog._timer
+        dialog.Destroy()
+        assert dialog._closed and not timer.IsRunning() and dialog._future is None
+    finally:
+        release.set()
+        app.ProcessPendingEvents()
+        app.Yield()
+
+
+def test_destroy_event_matches_stored_window_id(app):
+    """A destroy event whose object is a new wrapper still shuts the dialog down."""
+    checker = UpdateChecker(feed_url=None, pinned_key=None, edition=None, channel=None)
+    dialog = UpdateCheckDialog(None, checker)
+    try:
+        dialog._timer.Start(1000)
+        event = wx.WindowDestroyEvent()
+        event.SetId(dialog.GetId())
+        event.SetEventObject(None)  # Not "self", as for a deferred top-level delete.
+        dialog.on_destroy(event)
+        assert dialog._closed and not dialog._timer.IsRunning()
+    finally:
+        dialog.Destroy()
+        app.ProcessPendingEvents()

@@ -78,17 +78,30 @@ def test_local_calendar_saves_iso_for_selected_display(tmp_path, monkeypatch):
     store = CalendarStore(tmp_path / "calendar.sqlite3")
     dialog = CalendarDialog(frame, store)
     monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: wx.YES)
+    monkeypatch.setattr("perspective_meetings.calendar_ui.announce", lambda *_a, **_k: None)
+    from perspective_meetings.calendar_event_editor import EventEditorDialog
+
+    shown = []
+
+    def fill(editor):
+        shown.append(editor.date_input.GetValue())
+        if editor.editing_id is not None:
+            return wx.ID_CANCEL
+        editor.title_input.SetValue("Example")
+        editor.date_input.SetValue("04/03/2026")
+        editor.start_input.SetValue("09:00")
+        editor.end_input.SetValue("10:00")
+        editor.on_save(None)
+        return editor.GetReturnCode()
+
+    monkeypatch.setattr(EventEditorDialog, "ShowModal", fill)
     try:
-        dialog.title_input.SetValue("Example")
-        dialog.date_input.SetValue("04/03/2026")
-        dialog.start_input.SetValue("09:00")
-        dialog.end_input.SetValue("10:00")
-        dialog.on_save(None)
+        dialog.on_new(None)
         assert store.list_events("2026-03-04")[0]["date"] == "2026-03-04"
         assert "04/03/2026" in dialog.agenda.GetString(0)
         dialog.agenda.SetSelection(0)
         dialog.on_edit(None)
-        assert dialog.date_input.GetValue() == "04/03/2026"
+        assert shown[-1] == "04/03/2026"
     finally:
         dialog.Destroy()
         frame.Destroy()

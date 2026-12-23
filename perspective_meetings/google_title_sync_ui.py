@@ -83,7 +83,7 @@ class GoogleTitleSyncDialog(wx.Dialog):
         root.Add(self.creation_review_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self.status = wx.StaticText(panel, label="Choose a local event.")
         root.Add(self.status, 0, wx.ALL | wx.EXPAND, 10)
-        self.close_button = wx.Button(panel, wx.ID_CANCEL, label="&Close")
+        self.close_button = wx.Button(panel, wx.ID_CANCEL, label="Close")
         root.Add(self.close_button, 0, wx.ALL | wx.ALIGN_RIGHT, 10)
         panel.SetSizer(root)
         panel.SetupScrolling()

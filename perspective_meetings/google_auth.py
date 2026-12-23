@@ -35,9 +35,11 @@ READ_ONLY_SCOPES = (
     "https://www.googleapis.com/auth/calendar.events.readonly",
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
 )
+CONTACTS_SCOPES = ("openid", "https://www.googleapis.com/auth/contacts")
+COMBINED_SCOPES = (*SCOPES, "https://www.googleapis.com/auth/contacts")
 SCOPE_NOTICE = (
-    "Google will grant access to read and change events on all calendars you can edit, "
-    "to list your calendars, and to verify your Google account identity. "
+    "Google will grant access to read events on calendars you can access, change events "
+    "on calendars you can edit, list your calendars, and verify your Google account identity. "
     "Perspective Meetings will use the calendar you select."
 )
 READ_ONLY_SCOPE_NOTICE = (
@@ -51,6 +53,10 @@ _CERTS_URL = "https://www.googleapis.com/oauth2/v1/certs"
 
 class GoogleAuthError(Exception):
     """A safe-to-display authentication error, without server response data."""
+
+
+class GooglePermissionsError(GoogleAuthError):
+    """The required permissions were not granted."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -264,7 +270,7 @@ class GoogleAuthorization:
     """Explicit, blocking sign-in, token refresh, and local disconnect operations."""
 
     def __init__(self, client_id, client_secret, cache, *, post=_post, verify_identity=_verify_identity,
-                 read_only=False):
+                 read_only=False, contacts=False, combined=False):
         if not isinstance(client_id, str) or not client_id.strip():
             raise ValueError("A Google desktop OAuth client ID is required.")
         if not isinstance(client_secret, str) or not client_secret.strip():
@@ -274,13 +280,16 @@ class GoogleAuthorization:
         self.cache = cache
         self._post = post
         self._verify_identity = verify_identity
-        self.scopes = READ_ONLY_SCOPES if read_only else SCOPES
+        if sum((bool(contacts), bool(read_only), bool(combined))) > 1:
+            raise ValueError("Choose a single Google access mode.")
+        self.scopes = (COMBINED_SCOPES if combined else CONTACTS_SCOPES if contacts
+                       else READ_ONLY_SCOPES if read_only else SCOPES)
         self._lock = threading.Lock()
 
     def connect(self, *, consent, timeout=180, browser_open=webbrowser.open, expected_subject=None,
                 cancel_event=None):
         if consent is not True:
-            raise ValueError("Explicit permission for Google Calendar access is required.")
+            raise ValueError("Explicit permission for Google access is required.")
         if not 1 <= timeout <= 600:
             raise ValueError("Invalid sign-in timeout.")
         if cancel_event and cancel_event.is_set():
@@ -294,12 +303,12 @@ class GoogleAuthorization:
             "code": code, "client_id": self.client_id, "client_secret": self.client_secret,
             "redirect_uri": redirect, "grant_type": "authorization_code", "code_verifier": verifier,
         })
+        granted = response.get("scope")
+        if not isinstance(granted, str) or not set(self.scopes).issubset(granted.split()):
+            raise GooglePermissionsError("Google did not grant all required permissions. Sign in again and grant them.")
         if not all(isinstance(response.get(key), str) and response[key]
                    and len(response[key]) <= 16384 for key in ("refresh_token", "access_token")):
             raise GoogleAuthError("Google did not provide the required offline authorization.")
-        granted = response.get("scope")
-        if not isinstance(granted, str) or not set(self.scopes).issubset(granted.split()):
-            raise GoogleAuthError("Google did not grant both required Calendar permissions.")
         subject = self._verify_identity(response.get("id_token"), self.client_id, nonce)
         if expected_subject is not None and (
             not isinstance(expected_subject, str) or not expected_subject.isascii()
@@ -336,7 +345,7 @@ class GoogleAuthorization:
             if (not isinstance(cached_scopes, (tuple, list))
                     or any(not isinstance(scope, str) for scope in cached_scopes)
                     or not set(self.scopes).issubset(cached_scopes)):
-                raise GoogleAuthError("Sign in again to grant the required Google permissions.")
+                raise GooglePermissionsError("Sign in again to grant the required Google permissions.")
             if expected_subject is not None and (
                 not isinstance(expected_subject, str) or not expected_subject.isascii()
                 or not data["subject"].isascii()
@@ -349,6 +358,10 @@ class GoogleAuthorization:
                 "client_id": self.client_id, "client_secret": self.client_secret,
                 "refresh_token": data["refresh_token"], "grant_type": "refresh_token",
             })
+            granted = response.get("scope")
+            if granted is not None and (not isinstance(granted, str)
+                                        or not set(self.scopes).issubset(granted.split())):
+                raise GooglePermissionsError("Google permissions are missing. Sign in again to grant them.")
             if (not isinstance(response.get("access_token"), str)
                     or not response["access_token"] or len(response["access_token"]) > 16384):
                 raise GoogleAuthError("Google authorization expired. Sign in again.")

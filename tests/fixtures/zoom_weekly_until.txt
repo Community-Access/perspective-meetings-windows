@@ -1,0 +1,11 @@
+Example Host is inviting you to a scheduled Zoom meeting.
+
+Topic: Tuesday Check-in
+Time: Jan 5, 2027 10:00 AM Arizona
+        Every week on Tue, until Mar 2, 2027, 9 occurrence(s)
+
+Join Zoom Meeting
+https://zoom.us/j/83333333333?pwd=SECRETPWD.3
+
+Meeting ID: 833 3333 3333
+Passcode: 333333

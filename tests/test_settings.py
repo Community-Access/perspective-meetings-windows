@@ -47,8 +47,42 @@ def test_legacy_preferences_upgrade_with_new_opt_ins_disabled(tmp_path):
         "icloud_reminders_enabled": False,
         "date_format": "windows",
         "auto_paste_clipboard_links": False,
+        "beta_features_enabled": False,
+        "icloud_draft_after_meeting": False,
     }
     assert load_preferences(path) == preferences
+
+
+def test_beta_features_opt_in_migrates_existing_preferences(tmp_path):
+    path = tmp_path / "preferences.json"
+    save_preferences(path, Preferences(minimize_to_tray=True))
+    original = json.loads(path.read_text(encoding="utf-8"))
+    del original["beta_features_enabled"]
+    del original["icloud_draft_after_meeting"]
+    path.write_text(json.dumps(original), encoding="utf-8")
+
+    migrated = load_preferences(path)
+    assert migrated.minimize_to_tray
+    assert not migrated.beta_features_enabled
+    assert json.loads(path.read_text(encoding="utf-8")) == original
+
+    save_preferences(path, Preferences(beta_features_enabled=True))
+    assert load_preferences(path).beta_features_enabled
+    with pytest.raises(ValueError):
+        Preferences(beta_features_enabled="yes")
+
+
+def test_icloud_draft_preference_migrates_disabled(tmp_path):
+    path = tmp_path / "preferences.json"
+    save_preferences(path, Preferences(beta_features_enabled=True))
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["icloud_draft_after_meeting"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert not load_preferences(path).icloud_draft_after_meeting
+    save_preferences(path, Preferences(icloud_draft_after_meeting=True))
+    assert load_preferences(path).icloud_draft_after_meeting
+    with pytest.raises(ValueError):
+        Preferences(icloud_draft_after_meeting="yes")
 
 
 def test_legacy_minimize_to_tray_is_preserved(tmp_path):

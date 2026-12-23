@@ -180,7 +180,7 @@ def test_f1_help_and_reading_order(window, monkeypatch):
               if isinstance(child, wx.StaticText)]
     assert "&Reminders:" in labels
     assert "Snooze &minutes (1–1440):" in labels
-    assert "&Status:" in labels
+    assert "S&tatus:" in labels
     assert all(button.GetLabel() for button in controls[2:6])
     assert not frame.status.IsEditable()
     shown = []

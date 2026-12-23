@@ -219,7 +219,7 @@ def _check_cancel(cancelled):
 def _icloud_events(client, calendars, first, last, zone, files, cancelled):
     from icalendar import Calendar
 
-    from .google_time_sync import _valid_offsets
+    from .tz_offsets import valid_offsets as _valid_offsets
 
     if not calendars:
         raise CombinedBackupError("No iCloud calendars were found.")

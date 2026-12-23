@@ -1,4 +1,84 @@
-# What's new in Perspective Meetings for Windows 2.0.0
+# What's new in Perspective Meetings for Windows
+
+## Windows 2.1.0
+
+**Arrow to look. Press Enter to act.**
+
+Version 2.1.0 is about calm. Moving through a list, a contact or a calendar
+choice never sets anything off on its own any more: you read first, and things
+happen when you decide. Along the way, invitations got smarter, contacts got a
+proper reading view, and your meeting library can now travel between your PCs.
+
+### Paste the whole invitation
+
+Copy an entire Zoom or Microsoft Teams invitation, open a new meeting and
+choose **Paste invitation...**. The app reads it on your computer and shows
+you the title, the meeting links and the dates it found, so you can choose
+the link you want and at most one date before applying anything. When the
+invitation states its repeat plainly, such as "Every day, 365 occurrences" or
+an Outlook "Occurs every Monday" line with an end, **Use the invitation's
+repeat** is offered for you to confirm. Dates that could be read two ways,
+such as 1/6/2027, are left for you to enter, and the preview says why.
+
+After you save a meeting from an invitation with a chosen date, the app asks
+whether to create a local calendar event for it (No is the default). The event
+opens filled in for you to review; nothing is saved until you choose Save.
+
+### Contacts you can read before you edit
+
+In iCloud Contacts, arrowing through the list no longer loads anything. Press
+Enter on a contact and its **Details** appear one fact per line, such as "Work
+email: ada@example.org" or "Birthday: March 15 (no year)". Ctrl+C copies a
+line. When you want to change something, press F2, or Enter on the line itself.
+
+The editor is now a single page of sections instead of eleven tabs. Every
+email, phone and address says which one it is, such as "Work email 1 of 2,
+default", with its own Label and Remove buttons. Alt+Shift+Up and
+Alt+Shift+Down reorder entries, and Alt+Shift+Home makes one the default.
+Ctrl+S reviews the complete change before anything goes to iCloud; Escape
+cancels and asks first if you changed something. Photos added on an iPhone can
+now be replaced, removed or saved to a file, birthdays without a year are
+editable, and social profiles have their own section.
+
+Contacts also opens without freezing the window. You can search and browse
+while iCloud is still loading, and the second time you open it in a session it
+is much faster.
+
+### A quieter calendar
+
+The calendar now has about a dozen Tab stops instead of forty. The event form
+moved into its own window: choose **New event...** or press F2 on an event,
+then Enter or Ctrl+S to save. Press Enter on an event for a read-only details
+list that names the meeting link without reading it out and hides passcodes and
+meeting IDs in the notes. Everything else, from Find events to backups, is in
+one **Event actions** menu, also on the Applications key. Calendar view,
+source and sort choices preview while you arrow and apply when you press
+Enter, so arrowing no longer reloads your agenda.
+
+### Your meeting library on more than one PC
+
+Meeting folder sync shares your meetings and folders between Windows PCs
+through a folder you choose, such as one in OneDrive or Dropbox. Setup shows a
+preview and merges rather than replaces. If two PCs disagree, for example both
+already had a folder called "Work", nothing goes missing: everything stays
+visible, and **Review Sync Conflicts** (Ctrl+Shift+R) shows the differences
+one line at a time, with a recommendation you confirm. Meeting links and
+passcodes are never shown in the review.
+
+### Heard, not just shown
+
+Messages such as "Copied." or "Event saved" are now spoken, and brailled,
+through NVDA and JAWS without moving your focus, and sent to Narrator as
+notifications. **Help > Test Screen Reader Speech** checks the route on your
+computer. F6 still reads the latest status whenever you want it again.
+
+Access keys were tidied too: within each window, no two controls share an
+Alt+letter, and Close buttons rely on Escape.
+
+See the [release notes](RELEASE-NOTES.md) for limitations and the
+[changelog](CHANGELOG.md) for the full list of changes.
+
+## Windows 2.0.0 reference
 
 **Your meetings, your calendar, your contacts—where you need them.**
 
@@ -49,8 +129,7 @@ message boxes.
 For private help, **Help > Get Help from Support...** (Ctrl+Alt+F2) prepares an
 email to support@community-access.org in your own mail program. You review and
 send it there; the app sends nothing itself. You can also copy the message for
-webmail. **Help > Report a Problem** opens the public GitHub issue page after
-confirmation.
+webmail.
 
 ## Local calendar and manual transfer
 
@@ -59,8 +138,7 @@ views, schedule a saved meeting, paste links, create overnight or finite
 daily/weekly events, and set reminders. The app must be running and the device
 awake. The calendar works without Outlook or sign-in. Use Ctrl+G to focus the
 date, choose day/week/month/year jumps, and open event details without changing
-the event. Google and Outlook integrations are hidden in this build; no
-background refresh occurs and previously saved connection data is retained.
+the event.
 Use File > Import Meetings or Export Meetings to exchange
 the agreed version 1 JSON format. Files can contain passwords, so keep them
 private. Preview imports before applying them, or export one selected meeting
@@ -103,7 +181,7 @@ sort events, browse recurring series and occurrences, or press Ctrl+F in the
 calendar to search. Create and change supported timed events directly on iCloud.
 New events start with **Custom** duration; choose a 15-, 30-, 45-, 60-, 90- or
 120-minute preset to calculate the end from the start, or enter a custom end.
-The Contacts menu opens contacts independently; browse and edit supported fields
+The View menu opens iCloud Contacts independently; browse and edit supported fields
 on existing contacts, or search by name or email when choosing contacts for a
 new event. Start an iCloud event with a saved meeting link, choose people from
 your iCloud contacts and opt in to sending invitations. You review and confirm
@@ -146,8 +224,8 @@ described in the [user guide](USER-GUIDE.md#run-the-application). See
 [release notes](RELEASE-NOTES.md) for current
 features and limitations.
 
-## Planned, not yet available
+## Future enhancements
 
-Richer settings, configurable reminder sounds, quiet mode and quiet hours, and
-verified Windows Do Not Disturb handling are specified but not implemented.
-See the [planned settings overview](USER-GUIDE.md#planned-settings-and-quiet-controls).
+Notification sounds, quiet mode and Windows Do Not Disturb integration may
+become available in a later release. See the
+[settings roadmap](USER-GUIDE.md#planned-settings-and-quiet-controls).

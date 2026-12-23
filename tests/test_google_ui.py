@@ -27,8 +27,8 @@ class Service:
     def __init__(self):
         self.calls = []
 
-    def connect(self, client_id, secret, cancel):
-        self.calls.append(("connect", threading.get_ident(), client_id, secret))
+    def connect(self, cancel):
+        self.calls.append(("connect", threading.get_ident()))
         return object(), ({"id": "reader", "summary": "Read calendar", "accessRole": "reader"},
                           {"id": "writer", "summary": "Write calendar", "accessRole": "writer"})
 
@@ -60,15 +60,12 @@ def test_read_only_dialog_connects_and_browses_off_thread_with_help(app, monkeyp
     try:
         assert not service.calls
         assert "NOT available" in ui._NOTICE
-        for control in (dialog.client_id, dialog.client_secret, dialog.connect_button,
+        for control in (dialog.connect_button,
                         dialog.disconnect_button, dialog.calendar_choice, dialog.start, dialog.end,
                         dialog.load_button, dialog.agenda, dialog.details, dialog.close_button):
             assert context_help_for(dialog, control)
-        dialog.client_id.SetValue("synthetic-client")
-        dialog.client_secret.SetValue("synthetic-secret")
         dialog.on_connect(None)
         _finish(dialog)
-        assert "read-only" in prompts[0].lower()
         assert "read only" in dialog.calendar_choice.GetString(0)
         assert "writable" in dialog.calendar_choice.GetString(1)
         assert service.calls[0][1] != threading.get_ident()
@@ -85,8 +82,8 @@ def test_read_only_dialog_connects_and_browses_off_thread_with_help(app, monkeyp
         assert "https://zoom.us/" not in str(logs)
         assert "synthetic-secret" not in str(logs)
         dialog.on_disconnect(None)
-        _finish(dialog)
         assert dialog.auth is None and not dialog.events
+        assert "saved account remains" in dialog.status.GetLabel()
     finally:
         dialog.on_close(None)
         app.ProcessPendingEvents()
@@ -100,8 +97,6 @@ def test_failure_does_not_expose_provider_error(app, monkeypatch, tmp_path):
     monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.YES)
     dialog = GoogleDialog(None, tmp_path, service=Failed())
     try:
-        dialog.client_id.SetValue("id")
-        dialog.client_secret.SetValue("secret")
         dialog.on_connect(None)
         with pytest.raises(RuntimeError):
             dialog._future.result(timeout=5)
@@ -117,7 +112,7 @@ def test_close_cancels_worker_and_discards_result(app, monkeypatch, tmp_path):
     started, release = threading.Event(), threading.Event()
 
     class Slow(Service):
-        def connect(self, client_id, secret, cancel):
+        def connect(self, cancel):
             started.set()
             release.wait(5)
             assert cancel.is_set()
@@ -126,8 +121,6 @@ def test_close_cancels_worker_and_discards_result(app, monkeypatch, tmp_path):
     monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.YES)
     dialog = GoogleDialog(None, tmp_path, service=Slow())
     try:
-        dialog.client_id.SetValue("id")
-        dialog.client_secret.SetValue("secret")
         dialog.on_connect(None)
         assert started.wait(5)
         future = dialog._future
@@ -161,6 +154,34 @@ def test_browser_fetches_only_requested_range_without_caching(monkeypatch, tmp_p
     assert result == ({"summary": "Meeting"},)
     assert calls == ["occurrences"]
     assert not (tmp_path / "google-browser.sqlite3").exists()
+
+
+def test_browser_uses_shared_read_grant(monkeypatch, tmp_path):
+    import perspective_meetings.google_ui as ui
+
+    seen = []
+    auth = object()
+
+    class Account:
+        def __init__(self, path):
+            assert path == tmp_path
+
+        def restore(self, kind):
+            seen.append(kind)
+            return auth
+
+    class Calendar:
+        def __init__(self, actual, calendar_id, **kwargs):
+            assert actual is auth and calendar_id == "primary"
+            assert kwargs["read_only"]
+
+        def list_calendars(self):
+            return ()
+
+    monkeypatch.setattr(ui, "SharedGoogleAccount", Account)
+    monkeypatch.setattr(ui, "GoogleCalendar", Calendar)
+    assert GoogleBrowserService(tmp_path).connect(threading.Event()) == (auth, ())
+    assert seen == ["calendar_read"]
 
 
 def test_calendar_discovery_paginates_and_read_only_mode_blocks_writes():

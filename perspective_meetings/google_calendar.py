@@ -20,8 +20,16 @@ _MAX_RESPONSE = 4 * 1024 * 1024
 _MAX_ITEMS = 25000
 _MAX_PAGES = 100
 _MAX_TOKEN = 8192
-_EDITABLE = frozenset({"summary", "description", "location", "start", "end"})
+_EDITABLE = frozenset({
+    "summary", "description", "location", "start", "end", "colorId",
+    "visibility", "transparency", "guestsCanInviteOthers", "guestsCanModify",
+    "guestsCanSeeOtherGuests", "anyoneCanAddSelf", "attendees", "reminders", "recurrence",
+})
 _SEND_UPDATES = frozenset({"all", "externalOnly", "none"})
+_VISIBILITIES = frozenset({"default", "public", "private", "confidential"})
+_TRANSPARENCIES = frozenset({"opaque", "transparent"})
+_RECURRENCE_FREQUENCIES = frozenset({"DAILY", "WEEKLY", "MONTHLY", "YEARLY"})
+_RECURRENCE_WEEKDAYS = frozenset({"MO", "TU", "WE", "TH", "FR", "SA", "SU"})
 NOTIFICATION_NOTICE = (
     "Changing or deleting this Google event can affect guests. Google may send "
     "notifications even when notifications are disabled. Choose a notification "
@@ -264,26 +272,95 @@ class GoogleCalendar:
         if (confirmed is not True or notifications_confirmed is not True
                 or send_updates not in _SEND_UPDATES):
             raise ValueError("Confirm the calendar and guest notification consequences separately.")
-        return {"sendUpdates": send_updates, "conferenceDataVersion": 1,
-                "supportsAttachments": "true"}
+        return {"sendUpdates": send_updates}
 
     def _check_remote(self, event_id, etag):
         expected = _etag(etag)
         current = self.get_event(event_id)
         if current.get("etag") != expected:
             raise GoogleConflict("This event changed on Google. Reload and compare before choosing a resolution.")
-        if (current.get("recurrence") or current.get("recurringEventId")
-                or current.get("originalStartTime") or current.get("status") == "cancelled"
+        recurrence = current.get("recurrence")
+        if (current.get("recurringEventId") or current.get("originalStartTime")
+                or current.get("status") == "cancelled"
                 or current.get("eventType", "default") != "default"):
             raise GoogleUnsupportedEvent(
-                "Recurring, cancelled, and special Google events must be edited in Google Calendar."
+                "Cancelled, instance, and special Google events must be edited in Google Calendar."
             )
+        if recurrence is not None and not isinstance(recurrence, list):
+            raise GoogleUnsupportedEvent("Google returned unsupported recurrence data.")
         return current
+
+    @staticmethod
+    def _recurrence_spec(value):
+        """Parse the deliberately small, bounded RRULE subset this editor can preserve."""
+        if value == []:
+            return None
+        if (not isinstance(value, list) or len(value) != 1
+                or not isinstance(value[0], str) or len(value[0]) > 512
+                or not value[0].startswith("RRULE:")):
+            raise ValueError("Only one bounded Google recurrence rule can be edited here.")
+        fields = {}
+        for part in value[0][6:].split(";"):
+            pair = part.split("=", 1)
+            if len(pair) != 2 or pair[0].upper() in fields or not pair[0] or not pair[1]:
+                raise ValueError("The Google recurrence rule is unsupported.")
+            key = pair[0].upper()
+            fields[key] = pair[1].upper() if key in {"FREQ", "BYDAY"} else pair[1]
+        if set(fields) - {"FREQ", "INTERVAL", "COUNT", "BYDAY"}:
+            raise ValueError("The Google recurrence rule has unsupported options.")
+        frequency = fields.get("FREQ")
+        if frequency not in _RECURRENCE_FREQUENCIES:
+            raise ValueError("Choose a daily, weekly, monthly, or yearly recurrence.")
+        try:
+            count = int(fields["COUNT"])
+            interval = int(fields.get("INTERVAL", "1"))
+        except (KeyError, ValueError):
+            raise ValueError("The recurrence must have a count from 2 to 365.") from None
+        if not 2 <= count <= 365 or not 1 <= interval <= 30:
+            raise ValueError("Use 2 to 365 occurrences and an interval from 1 to 30.")
+        weekdays = fields.get("BYDAY", "").split(",") if "BYDAY" in fields else []
+        if (frequency != "WEEKLY" and weekdays
+                or len(weekdays) > 7
+                or any(day not in _RECURRENCE_WEEKDAYS for day in weekdays)
+                or len(set(weekdays)) != len(weekdays)):
+            raise ValueError("Weekly weekdays must be unique two-letter weekday codes.")
+        return {
+            "frequency": frequency.lower(),
+            "interval": interval,
+            "count": count,
+            "weekdays": tuple(weekdays),
+        }
+
+    @staticmethod
+    def _recurrence_rule(value):
+        if not isinstance(value, dict):
+            raise TypeError("A recurring-event pattern must be a mapping.")
+        frequency = value.get("frequency")
+        interval = value.get("interval")
+        count = value.get("count")
+        weekdays = value.get("weekdays", ())
+        if (not isinstance(frequency, str) or frequency.upper() not in _RECURRENCE_FREQUENCIES
+                or type(interval) is not int or not 1 <= interval <= 30
+                or type(count) is not int or not 2 <= count <= 365
+                or not isinstance(weekdays, (list, tuple))
+                or frequency.upper() != "WEEKLY" and weekdays
+                or len(weekdays) > 7
+                or any(not isinstance(day, str) or day not in _RECURRENCE_WEEKDAYS
+                       for day in weekdays)
+                or len(set(weekdays)) != len(weekdays)):
+            raise ValueError("Use a supported frequency, interval, weekday list, and count.")
+        fields = [f"FREQ={frequency.upper()}"]
+        if interval != 1:
+            fields.append(f"INTERVAL={interval}")
+        if weekdays:
+            fields.append("BYDAY=" + ",".join(weekdays))
+        fields.append(f"COUNT={count}")
+        return ["RRULE:" + ";".join(fields)]
 
     @staticmethod
     def _check_changes(changes, *, create=False):
         if not isinstance(changes, dict) or not changes or not set(changes) <= _EDITABLE:
-            raise GoogleUnsupportedEvent("Only event title, description, location, start and end can be changed.")
+            raise GoogleUnsupportedEvent("One or more requested Google event fields cannot be changed here.")
         if create and not {"summary", "start", "end"} <= set(changes):
             raise ValueError("A title, start, and end are required.")
         for key, value in changes.items():
@@ -292,19 +369,97 @@ class GoogleCalendar:
                         or ("date" in value) == ("dateTime" in value)
                         or any(not isinstance(v, str) or not v or len(v) > 128 for v in value.values())):
                     raise ValueError("Event start and end must be Google date or dateTime objects.")
+            elif key in {"guestsCanInviteOthers", "guestsCanModify",
+                         "guestsCanSeeOtherGuests", "anyoneCanAddSelf"}:
+                if type(value) is not bool:
+                    raise ValueError("Guest permissions must be on or off.")
+            elif key == "visibility":
+                if not isinstance(value, str) or value not in _VISIBILITIES:
+                    raise ValueError("Choose a supported event visibility.")
+            elif key == "transparency":
+                if not isinstance(value, str) or value not in _TRANSPARENCIES:
+                    raise ValueError("Choose whether the event is busy or free.")
+            elif key == "colorId":
+                if value is not None and (
+                    not isinstance(value, str)
+                    or value not in {str(number) for number in range(1, 12)}
+                ):
+                    raise ValueError("Choose a supported Google Calendar event color.")
+            elif key == "attendees":
+                if (not isinstance(value, list) or len(value) > 2000
+                        or any(not isinstance(email, str) or len(email) > 320
+                               or not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+", email)
+                               for email in value)
+                        or len({email.casefold() for email in value}) != len(value)):
+                    raise ValueError("Enter a unique, valid email address for each guest.")
+            elif key == "reminders":
+                if (not isinstance(value, dict) or set(value) - {"useDefault", "overrides"}
+                        or type(value.get("useDefault")) is not bool
+                        or (value["useDefault"] and "overrides" in value)):
+                    raise ValueError("Choose default reminders or a complete custom reminder list.")
+                if not value["useDefault"]:
+                    overrides = value.get("overrides")
+                    if (not isinstance(overrides, list) or len(overrides) > 5
+                            or any(not isinstance(item, dict)
+                                   or set(item) != {"method", "minutes"}
+                                   or not isinstance(item["method"], str)
+                                   or item["method"] not in {"popup", "email"}
+                                   or type(item["minutes"]) is not int
+                                   or not 0 <= item["minutes"] <= 40320
+                                   for item in overrides)):
+                        raise ValueError("Custom reminders must be popup or email reminders up to 28 days ahead.")
+            elif key == "recurrence":
+                GoogleCalendar._recurrence_spec(value)
             elif not isinstance(value, str) or len(value) > 100000:
                 raise ValueError("An event text field is invalid or too large.")
+
+    @staticmethod
+    def _attendee_objects(emails, current=None):
+        """Replace the email list while retaining every unchanged attendee property."""
+        existing = {}
+        mandatory = set()
+        for attendee in current or ():
+            if not isinstance(attendee, dict) or not isinstance(attendee.get("email"), str):
+                raise GoogleUnsupportedEvent(
+                    "Google did not return a complete guest list; change guests in Google Calendar."
+                )
+            key = attendee["email"].casefold()
+            if key in existing:
+                raise GoogleUnsupportedEvent(
+                    "Google returned an ambiguous guest list; change guests in Google Calendar."
+                )
+            existing[key] = attendee
+            if attendee.get("organizer") or attendee.get("self"):
+                mandatory.add(key)
+        requested = {email.casefold() for email in emails}
+        if not mandatory <= requested:
+            raise GoogleUnsupportedEvent("The organizer and signed-in attendee cannot be removed here.")
+        result = []
+        readonly = {"id", "organizer", "self", "asyncOperation"}
+        for email in emails:
+            if email.casefold() in existing:
+                # Preserve RSVP and other writable attendee details, but never
+                # send fields Google documents as read-only.
+                attendee = {key: value for key, value in existing[email.casefold()].items()
+                            if key not in readonly}
+                result.append(attendee)
+            else:
+                result.append({"email": email})
+        return result
 
     def create_event(self, changes, *, confirmed, notifications_confirmed, send_updates, event_id=None):
         """Create a one-off event; on uncertainty inspect the generated ID before retrying."""
         query = self._write_options(confirmed=confirmed, notifications_confirmed=notifications_confirmed,
                                     send_updates=send_updates)
+        query.update(conferenceDataVersion=1, supportsAttachments="true")
         self._check_changes(changes, create=True)
         if event_id is None:
             event_id = secrets.token_hex(16)
         if not isinstance(event_id, str) or not re.fullmatch(r"[0-9a-v]{5,1024}", event_id):
             raise ValueError("The event ID must use Google Calendar's base32hex alphabet.")
         body = dict(changes, id=event_id)
+        if "attendees" in body:
+            body["attendees"] = self._attendee_objects(body["attendees"])
         try:
             return self._call("POST", "/calendars/" + _identifier(self.calendar_id) + "/events",
                               query, body)
@@ -316,8 +471,28 @@ class GoogleCalendar:
     def update_event(self, event_id, etag, changes, *, confirmed, notifications_confirmed, send_updates):
         query = self._write_options(confirmed=confirmed, notifications_confirmed=notifications_confirmed,
                                     send_updates=send_updates)
+        query.update(conferenceDataVersion=1, supportsAttachments="true")
         self._check_changes(changes)
-        self._check_remote(event_id, etag)
+        current = self._check_remote(event_id, etag)
+        if "recurrence" in changes and current.get("recurrence"):
+            try:
+                self._recurrence_spec(current["recurrence"])
+            except ValueError:
+                raise GoogleUnsupportedEvent(
+                    "This series has recurrence details that must be preserved in Google Calendar."
+                ) from None
+        if "attendees" in changes:
+            if current.get("attendeesOmitted") is True:
+                raise GoogleUnsupportedEvent(
+                    "Google omitted some guests. Change the complete guest list in Google Calendar."
+                )
+            if "attendees" in current and not isinstance(current["attendees"], list):
+                raise GoogleUnsupportedEvent(
+                    "Google did not return a complete guest list; change guests in Google Calendar."
+                )
+            changes = dict(changes)
+            changes["attendees"] = self._attendee_objects(
+                changes["attendees"], current.get("attendees", []))
         return self._call("PATCH", self._event_path(event_id), query, changes,
                           {"If-Match": _etag(etag)})
 
@@ -327,6 +502,10 @@ class GoogleCalendar:
             raise ValueError("Confirm deletion separately before deleting this Google event.")
         query = self._write_options(confirmed=confirmed, notifications_confirmed=notifications_confirmed,
                                     send_updates=send_updates)
-        self._check_remote(event_id, etag)
+        current = self._check_remote(event_id, etag)
+        if current.get("recurrence"):
+            raise GoogleUnsupportedEvent(
+                "Deleting a recurring series affects all its occurrences; delete it in Google Calendar."
+            )
         return self._call("DELETE", self._event_path(event_id), query,
                           headers={"If-Match": _etag(etag)})

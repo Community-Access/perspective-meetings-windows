@@ -37,7 +37,7 @@ class UpdateCheckDialog(wx.Dialog):
         root.Add(self.details, 1, wx.ALL | wx.EXPAND, 10)
         row = wx.BoxSizer(wx.HORIZONTAL)
         self.check_button = wx.Button(self, label="&Check now")
-        close_button = wx.Button(self, wx.ID_CLOSE, label="&Close")
+        close_button = wx.Button(self, wx.ID_CLOSE, label="Close")
         row.Add(self.check_button, 0, wx.RIGHT, 8)
         row.Add(close_button)
         root.Add(row, 0, wx.ALL, 10)
@@ -47,6 +47,7 @@ class UpdateCheckDialog(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, self.on_check, self.check_button)
         self.Bind(wx.EVT_BUTTON, self.on_close, close_button)
         self.Bind(wx.EVT_CLOSE, self.on_close)
+        self._window_id = self.GetId()
         self.Bind(wx.EVT_WINDOW_DESTROY, self.on_destroy)
         self.Bind(wx.EVT_TIMER, self._on_timer, self._timer)
         self.SetEscapeId(wx.ID_CLOSE)
@@ -142,10 +143,18 @@ class UpdateCheckDialog(wx.Dialog):
             self.Destroy()
 
     def on_destroy(self, event):
-        if event.GetEventObject() is self:
+        # Destroy() of a top-level window is deferred to idle time; wx then sends the
+        # destroy event with a new wrapper object, so "is self" alone misses it.
+        if event.GetEventObject() is self or event.GetId() == getattr(self, "_window_id", None):
             self._closed = True
             self._stop_check()
         event.Skip()
+
+    def Destroy(self):
+        # Stop the timer and any check before wx deletes the window later.
+        self._closed = True
+        self._stop_check()
+        return super().Destroy()
 
 
 def open_update_check(parent, *, feed_url=None, pinned_key=None, edition=None, channel=None):

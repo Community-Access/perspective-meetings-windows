@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .calendar_sources import local_item
-from .google_time_sync import _valid_offsets
+from .tz_offsets import valid_offsets as _valid_offsets
 
 MAX_RESULTS = 10000
 MAX_WORK = 20000

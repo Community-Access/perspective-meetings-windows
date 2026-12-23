@@ -13,19 +13,19 @@ from .diagnostics import log_event
 from .google_auth import (
     READ_ONLY_SCOPE_NOTICE,
     GoogleAuthError,
-    GoogleAuthorization,
+    GooglePermissionsError,
     WindowsTokenCache,
 )
 from .google_calendar import GoogleCalendar, GoogleCalendarError
+from .google_shared_account import SharedGoogleAccount
 from .google_sync_store import GoogleSyncStateError, GoogleSyncStore
 
 _NOTICE = (
     "Read-only Google event browser. Local calendar synchronization, two-way sync, "
     "event editing, deletion and uploading are NOT available here. "
     + READ_ONLY_SCOPE_NOTICE
-    + "\n\nUse your own Google Cloud Desktop app registration with the Calendar API enabled. "
-    "Sign-in opens your system browser; check the selected Google account there. "
-    "Tokens are protected for this Windows user. Events are not saved for offline use. "
+    + "\n\nConfigure read-only Google Calendar access in Preferences Accounts. "
+    "Events are not saved for offline use. "
     "Free/busy-only calendars are not shown. "
     "No meeting links are opened automatically."
 )
@@ -82,12 +82,12 @@ class GoogleBrowserService:
 
     def __init__(self, data_dir):
         directory = Path(data_dir)
+        self.account = SharedGoogleAccount(directory)
         self.cache = WindowsTokenCache(directory / "google-browser-tokens.dat")
         self.database = directory / "google-browser.sqlite3"
 
-    def connect(self, client_id, client_secret, cancel):
-        auth = GoogleAuthorization(client_id, client_secret, self.cache, read_only=True)
-        auth.connect(consent=True, cancel_event=cancel)
+    def connect(self, cancel):
+        auth = self.account.restore("calendar_read")
         if cancel.is_set():
             return None
         calendars = GoogleCalendar(auth, "primary", read_only=True, cancel_event=cancel).list_calendars()
@@ -98,22 +98,22 @@ class GoogleBrowserService:
         return client.occurrences(start, end)
 
     def disconnect(self, cancel):
+        """Remove the legacy browser account cache, not the shared account."""
         if cancel.is_set():
             return
         data = self.cache.load()
         if not data and self.database.exists():
-            raise ValueError("Account identity is unavailable.")
+            raise ValueError("Legacy account identity is unavailable.")
         if data and self.database.exists():
             subject = data.get("subject")
             if not isinstance(subject, str) or not subject:
-                raise ValueError("Account identity is unavailable.")
+                raise ValueError("Legacy account identity is unavailable.")
             store = GoogleSyncStore(self.database)
             try:
                 store.remove_account(subject)
             finally:
                 store.close()
         self.cache.clear()
-
 
 class GoogleDialog(wx.Dialog):
     """Explicit network access, with all blocking work on one background worker."""
@@ -137,18 +137,14 @@ class GoogleDialog(wx.Dialog):
         notice = wx.StaticText(self, label=_NOTICE)
         notice.Wrap(self.FromDIP(700))
         root.Add(notice, 0, wx.ALL | wx.EXPAND, 10)
-        root.Add(wx.StaticText(self, label="Desktop OAuth client &ID:"), 0, wx.LEFT | wx.RIGHT, 10)
-        self.client_id = wx.TextCtrl(self)
-        root.Add(self.client_id, 0, wx.ALL | wx.EXPAND, 8)
-        root.Add(wx.StaticText(self, label="Desktop OAuth client &secret:"), 0, wx.LEFT | wx.RIGHT, 10)
-        self.client_secret = wx.TextCtrl(self, style=wx.TE_PASSWORD)
-        root.Add(self.client_secret, 0, wx.ALL | wx.EXPAND, 8)
         buttons = wx.BoxSizer(wx.HORIZONTAL)
-        self.connect_button = wx.Button(self, label="&Connect")
-        self.disconnect_button = wx.Button(self, label="&Disconnect and remove local browser data")
+        self.connect_button = wx.Button(self, label="&Connect to saved account")
+        self.disconnect_button = wx.Button(self, label="&End this session")
+        self.legacy_button = wx.Button(self, label="Remove old browser data...")
         buttons.Add(self.connect_button, 0, wx.RIGHT, 8)
         buttons.Add(self.disconnect_button)
         root.Add(buttons, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+        root.Add(self.legacy_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         root.Add(wx.StaticText(self, label="&Calendar (access level shown):"), 0, wx.LEFT | wx.RIGHT, 10)
         self.calendar_choice = wx.Choice(self)
         root.Add(self.calendar_choice, 0, wx.ALL | wx.EXPAND, 8)
@@ -169,13 +165,14 @@ class GoogleDialog(wx.Dialog):
         root.Add(self.details, 1, wx.ALL | wx.EXPAND, 8)
         self.status = wx.StaticText(self, label="Not connected.")
         root.Add(self.status, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        self.close_button = wx.Button(self, wx.ID_CANCEL, label="&Close")
+        self.close_button = wx.Button(self, wx.ID_CANCEL, label="Close")
         root.Add(self.close_button, 0, wx.ALIGN_RIGHT | wx.ALL, 8)
         self.SetSizerAndFit(root)
         self.SetMinSize(self.FromDIP((650, 650)))
         self.Bind(wx.EVT_TIMER, self._on_timer, self._timer)
         self.Bind(wx.EVT_BUTTON, self.on_connect, self.connect_button)
         self.Bind(wx.EVT_BUTTON, self.on_disconnect, self.disconnect_button)
+        self.Bind(wx.EVT_BUTTON, self.on_clear_legacy, self.legacy_button)
         self.Bind(wx.EVT_BUTTON, self.on_load, self.load_button)
         self.Bind(wx.EVT_CHOICE, self.on_calendar, self.calendar_choice)
         self.Bind(wx.EVT_LISTBOX, self.on_select, self.agenda)
@@ -184,10 +181,9 @@ class GoogleDialog(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, self.on_close, self.close_button)
         self.Bind(wx.EVT_CLOSE, self.on_close)
         bind_context_help(self, {
-            self.client_id: "Enter the client ID for your Google Desktop OAuth registration.",
-            self.client_secret: "Enter its client secret. It stays in memory and is not included in logs.",
-            self.connect_button: "Confirm read-only access, then sign in through the system browser.",
-            self.disconnect_button: "After confirmation remove this account's browser cache and local tokens; Google consent remains.",
+            self.connect_button: "Use the read-only Calendar permission configured in Preferences Accounts.",
+            self.disconnect_button: "End this window's session without removing the saved account.",
+            self.legacy_button: "Remove the old browser's local tokens and that account's cached events; Google permission remains.",
             self.calendar_choice: "Choose an accessible calendar. The access level does not enable edits in this browser.",
             self.start: f"Enter the inclusive UTC start date in {self.date_format.label} format.",
             self.end: "Enter the exclusive UTC end date; the range may cover at most 93 days.",
@@ -197,15 +193,14 @@ class GoogleDialog(wx.Dialog):
             self.close_button: "Close the browser. Closing requests cancellation and does not revoke Google consent.",
         }, "Google browsing is read-only. F1 never connects or changes data.", title="Google Calendar Help")
         self._enable()
-        self.client_id.SetFocus()
+        self.connect_button.SetFocus()
 
     def _enable(self):
         idle = self._future is None
         connected = self.auth is not None
-        self.client_id.Enable(idle and not connected)
-        self.client_secret.Enable(idle and not connected)
         self.connect_button.Enable(idle and not connected)
-        self.disconnect_button.Enable(idle)
+        self.disconnect_button.Enable(idle and connected)
+        self.legacy_button.Enable(idle)
         self.calendar_choice.Enable(idle and connected and bool(self.calendars))
         self.start.Enable(idle)
         self.end.Enable(idle)
@@ -232,28 +227,23 @@ class GoogleDialog(wx.Dialog):
             self.status.SetLabel("Could not monitor the operation. Close to cancel it.")
 
     def on_connect(self, _event):
-        client_id, secret = self.client_id.GetValue().strip(), self.client_secret.GetValue().strip()
-        if not client_id or not secret:
-            self.status.SetLabel("Enter your desktop OAuth client ID and secret.")
-            return
-        if wx.MessageBox(
-            READ_ONLY_SCOPE_NOTICE + "\n\nContinue to Google sign-in? No local events will be uploaded.",
-            "Confirm Google access", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self,
-        ) != wx.YES:
-            log_event("google_connect", status="cancelled")
-            return
-        self._start("google_connect", self.service.connect, client_id, secret)
+        self._start("google_connect", self.service.connect)
 
     def on_disconnect(self, _event):
+        self.auth, self.calendars = None, ()
+        self.calendar_choice.Clear()
+        self._clear_events()
+        self.status.SetLabel("Session ended. The saved account remains in Preferences.")
+        self._enable()
+
+    def on_clear_legacy(self, _event):
         if wx.MessageBox(
-            "Remove this Google account's saved browser tokens and cached browser events? "
-            "Previously used accounts' caches remain. This does not revoke Google consent "
-            "or change the local calendar.",
-            "Disconnect Google", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self,
-        ) != wx.YES:
-            log_event("google_disconnect", status="cancelled")
-            return
-        self._start("google_disconnect", self.service.disconnect)
+            "Remove the old browser's saved tokens and its account's cached browser events? "
+            "Other accounts' caches remain. This does not revoke Google permission or "
+            "remove the shared account.",
+            "Remove old browser data", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self,
+        ) == wx.YES:
+            self._start("google_clear_legacy", self.service.disconnect)
 
     def on_load(self, _event):
         index = self.calendar_choice.GetSelection()
@@ -297,9 +287,10 @@ class GoogleDialog(wx.Dialog):
             reason = "authentication_failed" if isinstance(error, GoogleAuthError) else (
                 "network" if isinstance(error, GoogleCalendarError) else "unexpected")
             log_event(action, status="failed", reason=reason)
-            if isinstance(error, GoogleAuthError):
-                message = ("Google sign-in failed. Check your registration, permissions, connection "
-                           "and optional Google dependency.")
+            if isinstance(error, GooglePermissionsError):
+                message = "Calendar read permission is unavailable. Configure it in Preferences Accounts."
+            elif isinstance(error, GoogleAuthError):
+                message = "Google account unavailable. Check Preferences Accounts and your connection."
             elif isinstance(error, (GoogleCalendarError, GoogleSyncStateError)):
                 message = "Google Calendar failed. Check calendar access and connectivity, then try again."
             else:
@@ -317,7 +308,6 @@ class GoogleDialog(wx.Dialog):
                     self.calendar_choice.Append(f"{name} — {role}")
                 if self.calendars:
                     self.calendar_choice.SetSelection(0)
-                self.client_secret.ChangeValue("")
                 self.status.SetLabel("Connected. Choose a calendar and Show events.")
             elif action == "google_sync":
                 self._clear_events()
@@ -326,12 +316,8 @@ class GoogleDialog(wx.Dialog):
                     self.agenda.Append(f"{_time_label(event.get('start'), self.date_format)} — "
                                        f"{_text(event.get('summary'), 300) or '(No title)'}")
                 self.status.SetLabel(f"Loaded {len(self.events)} events. No local events were changed.")
-            else:
-                self.auth, self.calendars = None, ()
-                self.calendar_choice.Clear()
-                self._clear_events()
-                self.client_secret.ChangeValue("")
-                self.status.SetLabel("Disconnected; local browser tokens and cached events removed.")
+            elif action == "google_clear_legacy":
+                self.status.SetLabel("Old browser data removed. The shared account was not changed.")
         self._enable()
 
     def on_close(self, _event):

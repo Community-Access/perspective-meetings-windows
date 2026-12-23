@@ -18,4 +18,6 @@ Opening details and joining are separate actions. Launch the system handler only
 
 Move deleted meetings to Trash and exclude them from search and join requests. Restore to the top level. Deleting a folder promotes meetings and child folders to its parent.
 
-Apple sync uses private CloudKit data. Perspective Meetings 2.0 supports manual transfer using the [JSON file format](transfer.md).
+Apple sync uses private CloudKit data. Windows supports manual import and
+export of the [version 1 transfer format](transfer.md).
+Manual transfer is distinct from automatic cross-platform synchronization.

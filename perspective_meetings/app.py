@@ -14,6 +14,7 @@ from . import __version__, features
 from .commands import Command
 from .confirmations import confirm
 from .context_help import bind_context_help, handle_context_help_key, set_context_help
+from .folder_sync_integration import FolderSyncIntegration
 from .icons import icon_bundle
 from .library import Library, validate_url
 from .meeting_provider import detect_meeting_provider
@@ -27,6 +28,51 @@ from .settings import (
     set_startup_registration,
     startup_registration_available,
 )
+
+
+def recognized_clipboard_invitation(text: str) -> bool:
+    """Return whether clipboard text contains a supported Zoom or Teams invitation."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    try:
+        from .invitation import MAX_INVITATION_LENGTH, parse_invitation
+        if len(text) > MAX_INVITATION_LENGTH:
+            return False
+        return bool(parse_invitation(text).links)
+    except (ValueError, OverflowError):
+        return False
+
+
+def parse_menu_accelerator(shortcut: str) -> wx.AcceleratorEntry | None:
+    if not shortcut:
+        return None
+    parts = [part.strip().casefold() for part in shortcut.split("+")]
+    if not parts:
+        return None
+    flags = 0
+    key_text = parts[-1]
+    for modifier in parts[:-1]:
+        if modifier == "ctrl":
+            flags |= wx.ACCEL_CTRL
+        elif modifier == "alt":
+            flags |= wx.ACCEL_ALT
+        elif modifier == "shift":
+            flags |= wx.ACCEL_SHIFT
+        else:
+            return None
+    if len(key_text) == 1:
+        key = ord(key_text.upper())
+    elif key_text.startswith("f") and key_text[1:].isdigit():
+        key = getattr(wx, f"WXK_F{int(key_text[1:])}", wx.WXK_NONE)
+    elif key_text == "left":
+        key = wx.WXK_LEFT
+    elif key_text == "right":
+        key = wx.WXK_RIGHT
+    elif key_text == "enter":
+        key = wx.WXK_RETURN
+    else:
+        return None
+    return wx.AcceleratorEntry(flags, key)
 
 
 def reminder_notifications_available() -> bool:
@@ -45,8 +91,8 @@ Perspective Meetings for Windows is a partnership with Techopolis, building on
 the original Apple app by Michael Doise. We could not have done this without
 Techopolis and its work and innovation. Help > About offers links to Techopolis,
 the Apple source, Perspective Connect information, and related projects.
-Integration into the QUILL family alongside QUILL Tasks is planned for the future;
-it is not implemented in this build.
+Perspective Meetings remains independent and may participate in the broader
+QUILL ecosystem without requiring QUILL Tasks or sharing QUILL data.
 
 Create a meeting with Ctrl+N, enter a name and a complete meeting link, and
 choose a folder. Use the folder list and Search to find saved meetings.
@@ -58,6 +104,17 @@ the provider was not recognized, not that the link is safe. When you return
 to an in-progress new meeting with a supported clipboard link, choose whether
 to paste it. Preferences can automatically paste into an empty link field.
 F6 reads the clipboard suggestion status in the new-meeting window.
+To paste a full Zoom or Teams invitation, choose Paste invitation, preview and
+select its link and at most one occurrence, then apply. When the invitation
+states its repeat plainly (for example "Every day, 365 occurrences"), Use the
+invitation's repeat is offered for you to confirm; other repeats and end times
+are not imported. Some repeats must be set by hand in the event form.
+When a Teams or Outlook invitation gives its start only in its "Occurs ...
+effective" line, that date is used only if it can be read one way; a date such
+as 1/6/2027 (January 6 or June 1) is left for you to enter. After you save a
+new meeting with a chosen occurrence, you are asked whether to create a local
+Calendar event; it opens for review and nothing is saved until you choose Save.
+Review missing or ambiguous information yourself.
 
 Use Subfolders to open a child folder; press Alt+Left to go up one level. Edit a selected
 subfolder from its context menu, or edit the current folder from the Edit menu.
@@ -87,7 +144,6 @@ Closing the application saves completed changes.
 
 Help > Get Help from Support (Ctrl+Alt+F2) prepares an email in your own mail
 program; you review and send it there. Copy message is available for webmail.
-Help > Report a Problem opens the public issue page after confirmation.
 
 Open the local calendar with Ctrl+Shift+C and choose a day, week, month or
 agenda view. Paste a link into a local event and optionally add a reminder.
@@ -100,8 +156,7 @@ In the calendar, Ctrl+G focuses the date field. Choose a day, week, month or
 year jump and use Previous/Next or Alt+Left/Alt+Right. Select an event and press
 Enter or choose Event details to inspect it without editing or opening its link.
 
-Google and Outlook calendar integrations are hidden in this build. Existing
-connection data is retained, but is not used to refresh calendars.
+Help > Privacy Policy opens the supplied policy link after confirmation.
 Calendar > Open iCloud Calendar offers direct iCloud calendar
 and contact access with an app-specific password. Meeting > Create iCloud
 Calendar Event from Selected Meeting starts an unsaved draft with that meeting
@@ -111,21 +166,44 @@ important calendar and contact data before use.
 
 File > Preferences offers optional tray and sign-in startup, reminder delivery
 modes, notice times, snooze and optional background iCloud calendar reminders.
+Preferences > Meeting folder sync opens Windows folder-sync settings.
+Sync Now or Ctrl+R requests a check; F5 also checks in Meetings view. The
+shared folder contains private links. Use a separate backup, and remember that
+provider upload and delivery to another device are outside the scope of a local check.
+An off-by-default option opens an unsaved iCloud event draft after adding a
+meeting, only while a previously verified calendar session is retained.
+Refresh iCloud calendars to verify a connection; creating an event remains
+a separate action.
 Calendar > View Due Reminders opens the reminder window. Reminders are local
 to this app and do not create Apple Reminders tasks. Tools > Test Notification
 requests a Windows notification.
 Help > Open Log Folder opens privacy-limited local diagnostic logs. Check for
-Updates opens a manual checker, but no production update service is configured
-in this build; Open Project Releases Page asks to open the website instead.
+Updates opens the release-checking workflow. Open Project Releases Page asks to
+open the website instead.
 See the detailed guide for cross-device and account limitations. Backups and
 exports are not encrypted.
 """
 
 WHATS_NEW = """What's New in Perspective Meetings for Windows
 
+New in 2.1.0: arrow to look, press Enter to act.
+• Paste a whole Zoom or Teams invitation into a new meeting, review its link,
+  date and any clearly stated repeat, then optionally open a matching local
+  calendar event.
+• iCloud Contacts: Enter shows a contact's details one line at a time; F2
+  edits it on one page of named sections. Reorder entries, choose the
+  default, and change photos added on an iPhone.
+• Calendar: fewer Tab stops, an event editor window (F2 edits), read-only
+  details that keep links and passcodes private, and one Event actions menu.
+  View and source choices apply when you press Enter.
+• Meeting folder sync between your PCs, with a conflict review that explains
+  each difference (Ctrl+Shift+R).
+• Messages are spoken through your screen reader without moving focus. Try
+  Help > Test Screen Reader Speech.
+
+Also in Perspective Meetings:
 • Developed in partnership with Techopolis, whose original work and innovation
-  made this project possible. QUILL family integration alongside QUILL Tasks
-  is planned, not yet implemented. Visit Help > About for links.
+  made this project possible. Visit Help > About for links.
 • Keep meeting names, links, and nested folders in a local library. Browse,
   rename, and move folders; search meetings, view details, join explicitly,
   and edit, move, copy, delete, or restore meetings.
@@ -137,22 +215,23 @@ WHATS_NEW = """What's New in Perspective Meetings for Windows
   Transfers and backups can contain private meeting links and are not encrypted.
 • Use the command palette (Ctrl+Shift+P), keyboard shortcuts, and context-
   sensitive offline F1 help throughout the main window and app dialogs.
-• Get Help from Support (Ctrl+Alt+F2) prepares an email in your mail app;
-  Report a Problem offers the public GitHub issue page separately.
+• Get Help from Support (Ctrl+Alt+F2) prepares an email in your mail app.
 • Schedule saved meetings, paste links into local events, create finite daily
   or weekly repeats, and receive in-app reminders while the app runs.
 • Choose a reminder window, Windows notifications, both or neither, and set
   notice and snooze intervals. Include supported iCloud calendar events by
   explicitly enabling background access with a saved app-specific password.
-• Google and Outlook integration is hidden in this build.
 • Create iCloud calendars, manage supported events and contact fields, and
   invite contacts by choice with separate confirmation.
+• Optionally open an iCloud event draft after saving a new meeting when an
+  already verified calendar session is available. The option starts off.
+• Use Windows meeting-folder sync in Preferences to share the meeting library
+  through a selected local or cloud-synchronized folder.
 • Choose and order calendar and contact columns to suit your workflow.
 
 Key limitations: reminders require an awake device and the running app.
-Automatic synchronization and update installation are not implemented. This build has no
-configured trusted update feed. Native OS file dialogs and message boxes cannot
-reliably be customized with this app's F1 help.
+Meeting-folder sync is not a backup. Native OS file dialogs and message boxes
+cannot reliably be customized with this app's F1 help.
 """
 
 
@@ -172,6 +251,11 @@ class MeetingDialog(wx.Dialog):
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.parent_frame = parent
         self.meeting = meeting
+        self.saved_id = None
+        self.invitation_used = False
+        self.invitation_occurrence = None
+        self.invitation_repeat = None
+        self.invitation_link = None
         self._clipboard_away = False
         self._clipboard_generation = 0
         self._clipboard_prompting = False
@@ -198,6 +282,9 @@ class MeetingDialog(wx.Dialog):
         self.folder.SetSelection(self.folder_ids.index(folder_id) if folder_id in self.folder_ids else 0)
         root.Add(self.folder, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
         if meeting is None:
+            self.invitation_button = wx.Button(self, label="Paste &invitation...")
+            root.Add(self.invitation_button, 0, wx.ALL, 8)
+            self.Bind(wx.EVT_BUTTON, self.on_invitation, self.invitation_button)
             root.Add(wx.StaticText(self, label="Clipboard suggestion &status:"), 0, wx.ALL, 8)
             self.clipboard_status = wx.TextCtrl(
                 self, value="Clipboard suggestions are available after returning. "
@@ -223,10 +310,22 @@ class MeetingDialog(wx.Dialog):
                              "a folder.",
             },
             "This window creates or edits one meeting. Choose OK to save or Cancel to leave "
-            "the library unchanged. F1 never saves or clears your current entries.",
+            "the library unchanged. F1 never saves or clears your current entries."
+            + (" Choose Paste invitation to preview a full invitation and apply a link and "
+               "at most a single occurrence. A repeat is offered only when the invitation "
+               "states it clearly, and only for review in an unsaved draft. Some repeats "
+               "must be set by hand in the event form. After saving with a chosen "
+               "occurrence, you are asked whether to open a local Calendar event to review."
+               if meeting is None else ""),
             title="Meeting Help",
         )
         if meeting is None:
+            self._context_help_topics[self.invitation_button] = (
+                "Paste a full invitation, preview candidates, and choose what to apply. "
+                "Choose at most a single occurrence, and its stated repeat if one is offered. "
+                "Some repeats must be set by hand in the event form. "
+                "Nothing is sent or saved by previewing."
+            )
             self._context_help_topics[self.clipboard_status] = (
                 "Read the clipboard suggestion status here. You can always type or paste "
                 "a link manually. Press F6 to focus this status."
@@ -234,6 +333,23 @@ class MeetingDialog(wx.Dialog):
             self.Bind(wx.EVT_CHAR_HOOK, self._on_clipboard_key)
             self.Bind(wx.EVT_WINDOW_DESTROY, self._on_clipboard_destroy)
             wx.GetApp().Bind(wx.EVT_ACTIVATE_APP, self._on_clipboard_app_activation)
+
+    def on_invitation(self, _event):
+        from .invitation_ui import InvitationDialog
+
+        with InvitationDialog(self) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            title, link, occurrence = dialog.selection
+            repeat = getattr(dialog, "selected_repeat", None)
+        if title:
+            self.name.SetValue(title)
+        if link:
+            self.url.SetValue(link)
+        self.invitation_used = True
+        self.invitation_link = self.url.GetValue().strip()
+        self.invitation_occurrence = occurrence
+        self.invitation_repeat = repeat if occurrence is not None else None
 
     def _on_link_changed(self, _event: wx.CommandEvent | None) -> None:
         link = self.url.GetValue()
@@ -306,13 +422,60 @@ class MeetingDialog(wx.Dialog):
             "Clipboard checked. You can also type or paste the link manually. "
             "Press F6 to read this status."
         )
-        if (not validate_url(text) or generation != self._clipboard_generation
+        if (generation != self._clipboard_generation
                 or not self._clipboard_dialog_ready() or wx.GetActiveWindow() != self):
             return
         digest = hashlib.sha256(text.encode("utf-8", errors="surrogatepass")).digest()
         if digest == self._clipboard_last_offered:
             return
         self._clipboard_last_offered = digest
+        if not validate_url(text):
+            if not recognized_clipboard_invitation(text):
+                return
+            focus = wx.Window.FindFocus()
+            self._clipboard_prompting = True
+            try:
+                answer = wx.MessageBox(
+                    "A Zoom or Microsoft Teams invitation is on the clipboard. "
+                    "Open it in the invitation preview?",
+                    "Preview meeting invitation?",
+                    wx.YES_NO | wx.ICON_QUESTION,
+                    self,
+                )
+            finally:
+                self._clipboard_prompting = False
+            if (answer != wx.YES or not self._clipboard_dialog_ready()
+                    or wx.GetActiveWindow() != self):
+                if focus and not focus.IsBeingDeleted() and focus.IsEnabled():
+                    focus.SetFocus()
+                return
+            from .invitation_ui import InvitationDialog
+            self._clipboard_prompting = True
+            try:
+                with InvitationDialog(self) as dialog:
+                    dialog.text.SetValue(text)
+                    dialog.on_preview(None)
+                    if dialog.ShowModal() == wx.ID_OK:
+                        title, link, occurrence = dialog.selection
+                        repeat = getattr(dialog, "selected_repeat", None)
+                        if title:
+                            self.name.SetValue(title)
+                        if link:
+                            self.url.SetValue(link)
+                        self.invitation_used = True
+                        self.invitation_link = self.url.GetValue().strip()
+                        self.invitation_occurrence = occurrence
+                        self.invitation_repeat = repeat if occurrence is not None else None
+                        self.clipboard_status.SetValue(
+                            "Clipboard invitation preview applied. "
+                            "Press F6 to read this status."
+                        )
+            finally:
+                self._clipboard_prompting = False
+            if (self._clipboard_dialog_ready() and focus
+                    and not focus.IsBeingDeleted() and focus.IsEnabled()):
+                focus.SetFocus()
+            return
         previous = self.url.GetValue()
         if self.parent_frame.preferences.auto_paste_clipboard_links and not previous:
             if (generation == self._clipboard_generation and self._clipboard_dialog_ready()
@@ -347,7 +510,7 @@ class MeetingDialog(wx.Dialog):
             if self.meeting:
                 self.parent_frame.library.edit_meeting(self.meeting["id"], name, url, folder_id)
             else:
-                self.parent_frame.library.add_meeting(name, url, folder_id)
+                self.saved_id = self.parent_frame.library.add_meeting(name, url, folder_id)
         except (ValueError, sqlite3.Error, OSError) as exc:
             wx.MessageBox(str(exc), "Could not save meeting", wx.OK | wx.ICON_ERROR, self)
             return
@@ -459,6 +622,30 @@ class PreferencesDialog(wx.Dialog):
             panel, label="Automatically paste clipboard links into an empty new meeting"
         )
         self.auto_paste_clipboard_links.SetValue(current.auto_paste_clipboard_links)
+        self.icloud_draft_after_meeting = wx.CheckBox(
+            panel, label="Open an iCloud event draft after adding a meeting"
+        )
+        self.icloud_draft_after_meeting.SetValue(current.icloud_draft_after_meeting)
+        icloud_draft_note = wx.StaticText(
+            panel, label="Requires an existing verified iCloud calendar session. "
+                         "When enabled, a verified session remains open after closing "
+                         "the calendar window until you turn this off, change account "
+                         "settings or exit. Creating an event is a separate action."
+        )
+        icloud_draft_note.Wrap(self.FromDIP(440))
+        self.beta_features_enabled = wx.CheckBox(
+            panel, label="Enable &Google integrations (restart required)"
+        )
+        self.beta_features_enabled.SetValue(current.beta_features_enabled)
+        beta_description = wx.StaticText(
+            panel,
+            label=(
+                "Google Calendar can access and change calendar events after authorization. "
+                "Google Contacts can read and change contacts after authorization. Use a test "
+                "account, and restart the app after changing this setting."
+            ),
+        )
+        beta_description.Wrap(self.FromDIP(440))
         startup_description = wx.StaticText(
             panel,
             label=(
@@ -526,6 +713,13 @@ class PreferencesDialog(wx.Dialog):
         root.Add(self.icloud_reminders_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         root.Add(icloud_description, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         root.Add(self.auto_paste_clipboard_links, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        root.Add(self.icloud_draft_after_meeting, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        root.Add(icloud_draft_note, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        root.Add(self.beta_features_enabled, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        root.Add(beta_description, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        if not features.SHOW_GOOGLE_INTEGRATIONS:
+            self.beta_features_enabled.Hide()
+            beta_description.Hide()
         from .date_format import FORMATS, DateFormat
 
         self.date_format_keys = list(FORMATS)
@@ -540,11 +734,34 @@ class PreferencesDialog(wx.Dialog):
         note = wx.StaticText(panel, label=regional_note)
         note.Wrap(self.FromDIP(440))
         root.Add(note, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        self.icloud_account_button = wx.Button(panel, label="Manage iCloud &account...")
+        accounts = wx.StaticBoxSizer(wx.VERTICAL, panel, "Accounts")
+        accounts_box = accounts.GetStaticBox()
+        self.icloud_account_button = wx.Button(accounts_box, label="Manage iCloud &account...")
         self.icloud_account_button.Enable(parent.preferences_path is not None)
-        root.Add(self.icloud_account_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        root.Add(wx.StaticText(panel, label="iCloud account changes are saved separately."),
-                 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        accounts.Add(self.icloud_account_button, 0, wx.ALL, 5)
+        self.google_account_button = wx.Button(accounts_box, label="Manage Goog&le account...")
+        self.google_account_button.Enable(parent.preferences_path is not None)
+        accounts.Add(self.google_account_button, 0, wx.ALL, 5)
+        self.google_account_button.Show(features.SHOW_GOOGLE_INTEGRATIONS)
+        accounts_note = wx.StaticText(
+            accounts_box, label=(
+                "Account changes are saved separately. Google authorization requires "
+                "Google integrations; restart after changing that setting. You can remove "
+                "saved Google access even when integrations are disabled."
+                if features.SHOW_GOOGLE_INTEGRATIONS else "Account changes are saved separately."
+            )
+        )
+        accounts_note.Wrap(self.FromDIP(440))
+        accounts.Add(accounts_note, 0, wx.ALL, 5)
+        root.Add(accounts, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        self.folder_sync_button = wx.Button(panel, label="Meeting folder sync...")
+        self.folder_sync_button.Enable(parent.database_path is not None)
+        root.Add(self.folder_sync_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        sync_note = wx.StaticText(
+            panel, label="Meeting sync changes are saved separately; Cancel does not undo them."
+        )
+        sync_note.Wrap(self.FromDIP(440))
+        root.Add(sync_note, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self.reset_confirmations = wx.Button(panel, label="Restore confirmation prompts")
         self.reset_confirmations.Enable(parent.preferences_path is not None)
         root.Add(self.reset_confirmations, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
@@ -568,6 +785,13 @@ class PreferencesDialog(wx.Dialog):
         self.SetSize(size)
         self.Layout()
         self.icloud_account_button.Bind(wx.EVT_BUTTON, self.on_icloud_account)
+        self.google_account_button.Bind(wx.EVT_BUTTON, self.on_google_account)
+        self.folder_sync_button.Bind(
+            wx.EVT_BUTTON,
+            lambda _event: self.parent_frame.run_handler(
+                lambda: self.parent_frame.folder_sync.open_settings(self)
+            ),
+        )
         self.reset_confirmations.Bind(wx.EVT_BUTTON, self.on_reset_confirmations)
         self.Bind(wx.EVT_BUTTON, self.on_save, id=wx.ID_OK)
         bind_context_help(
@@ -608,19 +832,36 @@ class PreferencesDialog(wx.Dialog):
                     "When returning to a new meeting, automatically paste a supported clipboard "
                     "link into an empty link field. Existing text still requires confirmation."
                 ),
+                self.icloud_draft_after_meeting: (
+                    "After adding a meeting, open an unsaved iCloud event draft only "
+                    "if a verified calendar session is already connected. A verified "
+                    "session remains open after closing the calendar window. The event "
+                    "and any invitations are separate actions."
+                ),
+                self.beta_features_enabled: (
+                    "Show Google integrations after restarting. Google Calendar "
+                    "requires authorization and can change calendar events; use a "
+                    "test calendar and review each action."
+                ),
                 self.date_format: (
                     "Choose the date format for calendar entry and display. "
                     + regional_note
                 ),
                 self.icloud_account_button: "Configure the optional iCloud account and "
                                             "choose whether to save its app-specific password.",
+                self.folder_sync_button: "Configure, pause or disconnect meeting folder sync. "
+                                         "These changes save separately.",
+                **({self.google_account_button: "Manage Google "
+                    "permissions and the saved Google account."}
+                   if self.google_account_button is not None else {}),
                 self.reset_confirmations: "Show confirmations again for actions you chose to skip.",
             },
             "Choose optional tray behavior and whether to register this app to start at "
             "sign-in for your Windows user. Configure reminder delivery, event scope, and "
             "timing. Background iCloud access is off unless you intentionally enable it. "
             "No startup registration is created unless you select the option and choose OK. "
-            "Changes apply only after choosing OK.",
+            "Preference changes apply only after choosing OK. Account operations save "
+            "immediately and Cancel does not undo them.",
             title="Preferences Help",
         )
         self.minimize_to_tray.SetFocus()
@@ -628,8 +869,23 @@ class PreferencesDialog(wx.Dialog):
     def on_icloud_account(self, _event) -> None:
         from .icloud_account_ui import open_icloud_account_settings
 
+        self.parent_frame.close_icloud_session()
         self.parent_frame.run_handler(
             lambda: open_icloud_account_settings(self, self.parent_frame.preferences_path.parent)
+        )
+
+    def on_google_account(self, _event) -> None:
+        if not features.SHOW_GOOGLE_INTEGRATIONS:
+            raise ValueError("Google integrations are unavailable in this release.")
+        from .google_account_ui import open_google_account_settings
+
+        self.parent_frame.run_handler(
+            lambda: open_google_account_settings(
+                self, self.parent_frame.preferences_path.parent,
+                allow_authorize=(features.SHOW_REMOTE_CALENDARS
+                                 or (self.parent_frame.preferences.beta_features_enabled
+                                     and self.parent_frame.beta_enabled_at_start)),
+            )
         )
 
     def on_reset_confirmations(self, _event) -> None:
@@ -698,6 +954,8 @@ class PreferencesDialog(wx.Dialog):
                 icloud_reminders_enabled=self.icloud_reminders_enabled.GetValue(),
                 date_format=self.date_format_keys[self.date_format.GetSelection()],
                 auto_paste_clipboard_links=self.auto_paste_clipboard_links.GetValue(),
+                beta_features_enabled=self.beta_features_enabled.GetValue(),
+                icloud_draft_after_meeting=self.icloud_draft_after_meeting.GetValue(),
             ))
         except (ValueError, OSError) as exc:
             wx.MessageBox(str(exc), "Could not save preferences", wx.OK | wx.ICON_ERROR, self)
@@ -789,6 +1047,7 @@ class MainFrame(wx.Frame):
         self.SetIcons(icon_bundle())
         self.library = library
         self.database_path = database_path
+        self.folder_sync = FolderSyncIntegration(self)
         self.log_path = Path(log_path) if log_path is not None else None
         self.preferences_path = database_path.parent / "preferences.json" if database_path else None
         self.preferences = Preferences()
@@ -808,6 +1067,7 @@ class MainFrame(wx.Frame):
                     "Fix or move the preferences file before changing settings.\n" + str(exc),
                     "Preferences unavailable", wx.OK | wx.ICON_ERROR, self,
                 )
+        self.beta_enabled_at_start = self.preferences.beta_features_enabled
         self.folders: list[dict] = []
         self.records: list[dict] = []
         self.folder_keys: list[str] = []
@@ -822,6 +1082,7 @@ class MainFrame(wx.Frame):
         self.view_panels = {"meetings": panel}
         self.calendar_view_store = None
         self.contacts_view_client = None
+        self.icloud_calendar_session = None
         root = wx.BoxSizer(wx.VERTICAL)
         root.Add(wx.StaticText(panel, label="&Location:"), 0, wx.ALL, 8)
         self.location = wx.Choice(panel)
@@ -854,12 +1115,14 @@ class MainFrame(wx.Frame):
             self.action_buttons[handler.__name__] = button
             buttons.Add(button, 0, wx.RIGHT, 8)
         root.Add(buttons, 0, wx.ALL, 8)
+        self.folder_sync.add_controls(panel, root)
         panel.SetSizer(root)
         self.view_sizer = wx.BoxSizer(wx.VERTICAL)
         self.view_sizer.Add(panel, 1, wx.EXPAND)
         self.SetSizer(self.view_sizer)
         self.CreateStatusBar()
         self.make_menus()
+        self.Bind(wx.EVT_CHAR_HOOK, self.on_menu_alt_key)
         self.location.Bind(wx.EVT_CHOICE, lambda _e: self.refresh())
         self.search.Bind(wx.EVT_TEXT, lambda _e: self.refresh())
         self.search.Bind(wx.EVT_CHAR_HOOK, self.on_search_key)
@@ -875,6 +1138,7 @@ class MainFrame(wx.Frame):
         self.refresh_locations()
         self.refresh()
         self.list.SetFocus()
+        self.folder_sync.start()
         if self.preferences.minimize_to_tray:
             try:
                 from .tray import AppTray
@@ -909,6 +1173,8 @@ class MainFrame(wx.Frame):
                                                 "does not open its link.",
                 self.action_buttons["join"]: "Open the selected meeting link with its "
                                              "registered Windows handler. Links may contain passwords.",
+                self.folder_sync.button: "Request a meeting folder sync check. Open Preferences "
+                                         "to configure or resume sync.",
             },
             "Perspective Meetings main window. Use Location and Search to find meetings, "
             "then select one for Details or Join Meeting. Open Help > User Guide for the full "
@@ -917,6 +1183,29 @@ class MainFrame(wx.Frame):
             title="Perspective Meetings Help",
         )
 
+    def on_menu_alt_key(self, event: wx.KeyEvent) -> None:
+        if not event.AltDown() or event.ControlDown():
+            event.Skip()
+            return
+        key = event.GetUnicodeKey()
+        if key == wx.WXK_NONE:
+            key = event.GetKeyCode()
+        key = chr(key).casefold() if isinstance(key, int) and 65 <= key <= 90 else (
+            chr(key).casefold() if isinstance(key, int) and 97 <= key <= 122 else ""
+        )
+        bar = self.GetMenuBar()
+        if bar is None or not key:
+            event.Skip()
+            return
+        letters = {"f": 0, "e": 1, "v": 2, "m": 3, "a": 4, "t": 5, "h": 6}
+        index = letters.get(key)
+        if index is not None and index < bar.GetMenuCount():
+            menu = bar.GetMenu(index)
+            if menu is not None:
+                self.PopupMenu(menu, wx.Point(10 + index * 70, 24))
+                return
+        event.Skip()
+
     def register(self, menu: wx.Menu, title: str, label: str, handler,
                  shortcut: str = "", aliases: str = "", reason=lambda: "",
                  checked=None) -> wx.MenuItem:
@@ -924,6 +1213,9 @@ class MainFrame(wx.Frame):
         self.commands.append(command)
         item = menu.Append(wx.ID_ANY, label + (f"\t{shortcut}" if shortcut else ""),
                            kind=wx.ITEM_CHECK if checked is not None else wx.ITEM_NORMAL)
+        entry = parse_menu_accelerator(shortcut)
+        if entry is not None:
+            item.AddExtraAccel(entry)
         self.menu_items.append((item, command))
         self.Bind(wx.EVT_MENU, lambda _e, c=command: self.execute(c), item)
 
@@ -956,6 +1248,12 @@ class MainFrame(wx.Frame):
                       self.restore_combined, aliases="recover zip calendar meetings")
         self.register(file, "Preferences", "&Preferences", self.show_preferences, "Ctrl+,",
                       aliases="settings options", reason=self.preferences_reason)
+        self.register(file, "Sync Now", "S&ync Now", self.folder_sync.sync_now, "Ctrl+R",
+                      aliases="meeting folder sync", reason=self.folder_sync.reason)
+        self.register(file, "Review Sync Conflicts", "Re&view Sync Conflicts...",
+                      self.folder_sync.review_conflicts, "Ctrl+Shift+R",
+                      aliases="meeting folder sync conflicts review",
+                      reason=self.folder_sync.review_reason)
         file.AppendSeparator()
         self.register(file, "Exit", "E&xit", self.exit_app, "Ctrl+Q", "quit")
         bar.Append(file, "&File")
@@ -1066,19 +1364,24 @@ class MainFrame(wx.Frame):
             self.register(calendar, "Outlook Calendar", "&Outlook Calendar", self.open_outlook,
                           aliases="microsoft graph account",
                           reason=lambda: "" if self.database_path else "Account storage is unavailable.")
+        if features.SHOW_GOOGLE_INTEGRATIONS and features.SHOW_REMOTE_CALENDARS:
             self.register(calendar, "Google Calendar", "&Google Calendar", self.open_google,
                           aliases="google read only events",
                           reason=lambda: "" if self.database_path else "Account storage is unavailable.")
+        if features.SHOW_GOOGLE_INTEGRATIONS and self.preferences.beta_features_enabled:
+            self.register(calendar, "Google Calendar Editor", "Google Calendar &Editor...",
+                          self.open_google_beta, aliases="google test account events",
+                          reason=self.google_beta_reason)
         bar.Append(calendar, "&Calendar")
-        contacts = wx.Menu()
-        self.register(contacts, "iCloud Contacts", "Open iCloud &Contacts...",
-                      self.open_icloud_contacts, aliases="apple carddav address book")
-        bar.Append(contacts, "Cont&acts")
         tools = wx.Menu()
         self.register(tools, "Command Palette", "&Command Palette", self.palette, "Ctrl+Shift+P",
                       "find commands")
         self.register(tools, "Test Notification", "&Test Notification", self.notify_test,
                       aliases="windows alerts")
+        if features.SHOW_GOOGLE_INTEGRATIONS and self.preferences.beta_features_enabled:
+            self.register(tools, "Google Contacts", "&Google Contacts...",
+                          self.open_google_contacts, aliases="google people address book",
+                          reason=self.google_beta_reason)
         bar.Append(tools, "&Tools")
         help_menu = wx.Menu()
         self.register(help_menu, "User Guide and Keyboard Shortcuts", "&User Guide",
@@ -1092,8 +1395,10 @@ class MainFrame(wx.Frame):
                       self.check_for_updates, aliases="update updater signed metadata")
         self.register(help_menu, "Get Help from Support", "&Get Help from Support...",
                       self.get_support, "Ctrl+Alt+F2", "email help feedback")
-        self.register(help_menu, "Report a Problem", "Report a &Problem", self.report_problem,
-                      aliases="issue support")
+        self.register(help_menu, "Privacy Policy", "Privacy Polic&y...", self.privacy_policy,
+                      aliases="privacy data use website")
+        self.register(help_menu, "Test Screen Reader Speech", "&Test Screen Reader Speech",
+                      self.test_speech, aliases="nvda jaws narrator braille announce voice")
         self.register(help_menu, "About", "&About", self.about)
         self.register(
             help_menu, "Open Log Folder", "Open Log &Folder", self.open_log_folder,
@@ -1262,6 +1567,8 @@ class MainFrame(wx.Frame):
     def refresh_current_view(self) -> None:
         if self.current_view == "meetings":
             self.reload()
+            if not self.folder_sync.reason():
+                self.folder_sync.sync_now()
         elif self.current_view == "events":
             self.view_panels["events"].on_refresh(None)
         else:
@@ -1331,6 +1638,106 @@ class MainFrame(wx.Frame):
         with MeetingDialog(self) as dialog:
             if dialog.ShowModal() == wx.ID_OK:
                 self.refresh()
+                meeting_id = dialog.saved_id
+                invitation_used = getattr(dialog, "invitation_used", False)
+                occurrence = getattr(dialog, "invitation_occurrence", None)
+                repeat = getattr(dialog, "invitation_repeat", None)
+                invitation_link = getattr(dialog, "invitation_link", None)
+            else:
+                return
+        if invitation_used and occurrence is not None and meeting_id is not None:
+            self._offer_local_event(meeting_id, occurrence, repeat, invitation_link)
+        if self.preferences.icloud_draft_after_meeting and self.icloud_calendar_session is None:
+            self.SetStatusText(
+                "Meeting saved. No verified iCloud calendar session is connected."
+            )
+        elif meeting_id is not None and self.preferences.icloud_draft_after_meeting:
+            from .icloud_ui import open_icloud
+
+            try:
+                record = self._current_active_meeting(meeting_id)
+                draft = {"name": record["name"], "url": record["url"]}
+                if invitation_used:
+                    if wx.MessageBox(
+                        "Open an unsaved iCloud event draft? You will need to review it "
+                        "and enter an end time. No event or invitation is created now.",
+                        "Open iCloud draft?", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
+                        self,
+                    ) != wx.YES:
+                        return
+                    if occurrence is not None and record["url"] == invitation_link:
+                        draft["occurrence"] = occurrence
+                        if repeat is not None:
+                            draft["repeat"] = repeat
+                    if (not self.preferences.icloud_draft_after_meeting
+                            or self.icloud_calendar_session is None):
+                        self.SetStatusText("Meeting saved. No verified iCloud calendar session is connected.")
+                        return
+                    open_icloud(self, meeting=draft, require_session=True)
+                else:
+                    open_icloud(self, meeting=draft)
+            except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                wx.MessageBox(
+                    "The meeting was saved, but its iCloud event draft could not be opened.",
+                    "iCloud event draft", wx.OK | wx.ICON_ERROR, self,
+                )
+
+    @staticmethod
+    def _local_occurrence(occurrence):
+        """Return (occurrence for the local editor, its local start, zone known)."""
+        start, zone = occurrence.start, getattr(occurrence, "zone", None)
+        if zone and start.tzinfo is None:
+            from zoneinfo import ZoneInfo
+
+            start = start.replace(tzinfo=ZoneInfo(zone))
+            occurrence = type(occurrence)(start, zone)
+        local = start.astimezone() if start.tzinfo is not None else start
+        return occurrence, local, start.tzinfo is not None
+
+    def _offer_local_event(self, meeting_id, occurrence, repeat, invitation_link) -> None:
+        """Ask whether to open an unsaved local Calendar event for a pasted invitation."""
+        if self.database_path is None:
+            return
+        asked = False
+        try:
+            record = self._current_active_meeting(meeting_id)
+            if record["url"] != invitation_link:
+                return
+            occurrence, local, zone_known = self._local_occurrence(occurrence)
+            when = (f"{local:%A}, {local:%B} {local.day}, {local.year} at "
+                    + local.strftime("%I:%M %p").lstrip("0"))
+            when += (" your time" if zone_known
+                     else " (the invitation's time zone is unknown)")
+            repeat_text = ""
+            if repeat is not None:
+                try:
+                    repeat_text = ", repeating " + repeat.describe()
+                except (AttributeError, TypeError, ValueError):
+                    repeat_text = ""
+            asked = True
+            answer = wx.MessageBox(
+                f"Create a local Calendar event for {record['name']} on {when}{repeat_text}? "
+                "You can review it before saving.",
+                "Create local Calendar event?", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION,
+                self,
+            )
+            if answer == wx.YES:
+                from .calendar_ui import open_calendar
+
+                meeting = {"name": record["name"], "url": record["url"],
+                           "occurrence": occurrence}
+                if repeat is not None:
+                    meeting["repeat"] = repeat
+                open_calendar(self, self.database_path, meeting=meeting, quick=True)
+        except (OSError, ValueError, RuntimeError, sqlite3.Error):
+            asked = True
+            wx.MessageBox(
+                "The meeting was saved, but its local Calendar event could not be opened.",
+                "Local Calendar event", wx.OK | wx.ICON_ERROR, self,
+            )
+        finally:
+            if asked and self.current_view == "meetings" and not self.IsBeingDeleted():
+                self.list.SetFocus()
 
     def edit_meeting(self) -> None:
         if self.active_reason():
@@ -1537,10 +1944,17 @@ class MainFrame(wx.Frame):
             if dialog.ShowModal() != wx.ID_OK:
                 return
             source = Path(dialog.GetPath())
+        from . import folder_sync_journal
+
+        sync_warning = (
+            " These changes will be queued for the shared meeting folder and can "
+            "replace or remove meetings on other connected devices."
+            if folder_sync_journal.configured(self.library._db) else ""
+        )
         if wx.MessageBox(
             "Restore this meeting-library backup? This replaces all current meetings and "
             "folders, including Trash. Local calendar events are not affected. "
-            "Create a current backup first if you need to keep them.",
+            "Create a current backup first if you need to keep them." + sync_warning,
             "Restore Backup", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self,
         ) != wx.YES:
             return
@@ -1735,10 +2149,16 @@ class MainFrame(wx.Frame):
             self.tray = None
         elif candidate is not None:
             self.tray = candidate
+        beta_changed = self.preferences.beta_features_enabled != preferences.beta_features_enabled
+        if not preferences.icloud_draft_after_meeting:
+            self.close_icloud_session()
         self.preferences = preferences
         if self.reminder_scheduler is not None:
             self.reminder_scheduler.preferences_changed()
-        self.SetStatusText("Preferences saved.")
+        self.SetStatusText(
+            "Preferences saved. Restart to update the Google integrations menu."
+            if beta_changed and features.SHOW_GOOGLE_INTEGRATIONS else "Preferences saved."
+        )
 
     def restore_from_tray(self) -> None:
         self.Show()
@@ -1816,13 +2236,12 @@ class MainFrame(wx.Frame):
             self.calendar_view_store = store
             return panel
         if view == "contacts":
-            from . import icloud_calendar
             from .icloud_contacts_ui import ContactsPanel
+            from .lazy_client import lazy_icloud_client
 
-            try:
-                client = icloud_calendar.create_client(account["email"], account["password"])
-            except icloud_calendar.ICloudError as exc:
-                raise ValueError(str(exc)) from None
+            # The iCloud libraries are imported and the client is built on the
+            # contacts worker thread, so the window never freezes here.
+            client = lazy_icloud_client(account["email"], account["password"])
             try:
                 panel = ContactsPanel(self, client)
             except BaseException:
@@ -1908,6 +2327,11 @@ class MainFrame(wx.Frame):
 
         open_icloud(self)
 
+    def close_icloud_session(self) -> None:
+        if self.icloud_calendar_session is not None:
+            self.icloud_calendar_session.close()
+            self.icloud_calendar_session = None
+
     def open_icloud_contacts(self) -> None:
         self.switch_view("contacts")
 
@@ -1959,11 +2383,43 @@ class MainFrame(wx.Frame):
         open_outlook(self, self.database_path.parent, meetings_provider=self.library.list_meetings)
 
     def open_google(self) -> None:
+        if not features.SHOW_GOOGLE_INTEGRATIONS:
+            raise ValueError("Google integrations are unavailable in this release.")
         if self.database_path is None:
             raise ValueError("Account storage is unavailable.")
         from .google_ui import open_google
 
         open_google(self, self.database_path.parent)
+
+    def google_beta_reason(self) -> str:
+        if not features.SHOW_GOOGLE_INTEGRATIONS:
+            return "Google integrations are unavailable in this release."
+        if not self.preferences.beta_features_enabled:
+            return "Enable Google integrations in Preferences and restart the app."
+        if self.database_path is None:
+            return "Account storage is unavailable."
+        return ""
+
+    def open_google_beta(self) -> None:
+        reason = self.google_beta_reason()
+        if reason:
+            raise ValueError(reason)
+        from .google_beta_ui import open_google_beta
+
+        open_google_beta(self, self.database_path.parent)
+
+    def open_google_contacts(self) -> None:
+        reason = self.google_beta_reason()
+        if reason:
+            raise ValueError(reason)
+        from .google_contacts_ui import open_google_contacts
+
+        open_google_contacts(self, self.database_path.parent)
+
+    def privacy_policy(self) -> None:
+        from .google_privacy import PRIVACY_URL
+
+        self.open_site("Open the Privacy Policy in your browser?", PRIVACY_URL)
 
     def start_reminders(self) -> None:
         if self.database_path is None or self.preferences_error:
@@ -1986,6 +2442,40 @@ class MainFrame(wx.Frame):
         text = (self.GetStatusBar().GetStatusText() if self.current_view == "meetings" else
                 self.view_panels[self.current_view].status.GetValue())
         wx.MessageBox(text, "Status", wx.OK, self)
+
+    def test_speech(self) -> None:
+        """Speak a fixed phrase through the same route as status messages, then explain."""
+        # Speak after the Help menu has closed, so the focus change doesn't cut it off.
+        wx.CallLater(400, self._run_speech_test)
+
+    def _run_speech_test(self) -> None:
+        from . import speech
+
+        if not self:
+            return
+        route = speech.self_test(self.GetStatusBar())
+        reader, _, detail = route.partition(":")
+        phrase = f"“{speech.SELF_TEST_PHRASE}”"
+        if reader in ("prism", "accessible_output2", "uia_notification"):
+            how = (f"your screen reader ({detail})" if detail
+                   else "a Windows accessibility notification (used by Narrator)")
+            message = (f"You should have heard {phrase} once, through {how}.\n\n"
+                       "If you heard nothing, or heard it twice, please report a problem "
+                       "from the Help menu.")
+            status = f"Speech test sent through {how}."
+        elif reader == "value_change":
+            message = ("No direct speech route to your screen reader was found, so the test "
+                       f"phrase {phrase} was only sent as a status change. Your screen "
+                       "reader may not have said it. Status messages can still be read "
+                       "with View > Read Status (F6).")
+            status = "Speech test: no direct speech route found."
+        else:
+            message = ("No screen reader was detected, so nothing was spoken. Status "
+                       "messages can still be read with View > Read Status (F6).")
+            status = "Speech test: no screen reader detected."
+        self.SetStatusText(status)
+        wx.CallLater(2500, lambda: self and wx.MessageBox(
+            message, "Screen Reader Speech Test", wx.OK | wx.ICON_INFORMATION, self))
 
     def help(self) -> None:
         with wx.Dialog(self, title="Perspective Meetings Guide",
@@ -2053,13 +2543,18 @@ class MainFrame(wx.Frame):
                     "Techopolis and its work and innovation. Thank you to Michael Doise, "
                     "Taylor Arndt and the Techopolis team! Special thanks to Michael Babcock "
                     "for his tremendous and valued feedback.\n\n"
-                    "We plan to integrate Perspective Meetings into the QUILL family alongside "
-                    "QUILL Tasks in the future. This integration is not yet implemented."
+                    "Perspective Meetings participates in the broader Perspective and "
+                    "QUILL ecosystem family. It remains independent and does not require "
+                    "QUILL Tasks or share QUILL data."
                 ),
                 style=wx.TE_MULTILINE | wx.TE_READONLY,
             )
             root.Add(text, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
             links = (
+                ("Open Privacy Polic&y...", "the Privacy Policy",
+                 "https://jeffbishop.com/perspective-meetings/privacy-policy.html"),
+                ("Open Perspective Meetings &homepage...", "the Perspective Meetings homepage",
+                 "https://jeffbishop.com/perspective-meetings/"),
                 ("Open &Techopolis website...", "the Techopolis website", "https://techopolis.app/"),
                 ("Open Apple source &repository...", "the Apple source repository",
                  "https://github.com/Techopolis/perspective-meetings/tree/main/apple"),
@@ -2070,7 +2565,7 @@ class MainFrame(wx.Frame):
                 ("Open &QUILL project...", "the QUILL project",
                  "https://github.com/Community-Access/quill"),
             )
-            help_topics = {text: "Read about the partnership and planned QUILL integration."}
+            help_topics = {text: "Read about the partnership and ecosystem projects."}
             for label, name, url in links:
                 button = wx.Button(dialog, label=label)
                 root.Add(button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
@@ -2112,12 +2607,6 @@ class MainFrame(wx.Frame):
         from .updater_ui import open_update_check
 
         open_update_check(self)
-
-    def report_problem(self) -> None:
-        self.open_site(
-            "Open the project's issue page? Do not include private meeting links or passwords.",
-            "https://github.com/Community-Access/perspective-meetings-windows/issues",
-        )
 
     def get_support(self) -> None:
         from .support_ui import open_support
@@ -2183,6 +2672,8 @@ class MainFrame(wx.Frame):
                 if panel is not None and not panel.can_leave():
                     event.Veto()
                     return
+        self.folder_sync.close()
+        self.close_icloud_session()
         for name in ("events", "contacts"):
             panel = self.view_panels.get(name)
             if panel is not None:
@@ -2230,6 +2721,7 @@ def main() -> None:
     log_path = None
     try:
         path = data_path()
+        features.SHOW_GOOGLE_INTEGRATIONS = features.load_developer_features(path.parent)
         try:
             from .diagnostics import setup_logging
 
@@ -2263,6 +2755,12 @@ def main() -> None:
     frame.Show()
     _record_diagnostic_event("app_start", status="success")
     frame.start_reminders()
+    if (path.parent / "icloud-account.dpapi").exists():
+        from .lazy_client import warm_icloud_libraries
+
+        # Load the iCloud libraries while the person reads the meeting list, so
+        # opening Contacts does not wait for them (no network is used).
+        wx.CallLater(1000, warm_icloud_libraries)
     try:
         app.MainLoop()
     finally:

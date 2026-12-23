@@ -9,7 +9,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 from . import icloud_agenda
 from . import icloud_calendar as cloud
@@ -96,17 +96,10 @@ def _cloud_item(calendar, event, component, *, recurring=False, master_url=None)
     if attendees is None:
         missing.add("participants")
     else:
-        for attendee in attendees if isinstance(attendees, list) else [attendees]:
-            cn = attendee.params.get("CN")
-            if isinstance(cn, str) and cn:
-                people.append(cn)
-            elif cn is not None:
-                unsupported.add("participants")
-            address = str(attendee)
-            if address[:7].casefold() == "mailto:" and address[7:]:
-                people.append(unquote(address[7:]))
-            else:
-                unsupported.add("participants")
+        entries, partial = icloud_agenda.attendee_entries(attendees)
+        if partial:
+            unsupported.add("participants")
+        people = [value for entry in entries for value in entry if value]
     texts["participants"] = "\n".join(people)
     title = " ".join(texts["title"].split()) or "(No title)"
     if recurring:

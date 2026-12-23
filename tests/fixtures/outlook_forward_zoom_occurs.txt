@@ -1,0 +1,13 @@
+From: Organizer <organizer@example.org>
+Sent: Monday, December 21, 2026 9:15 AM
+To: Person One <one@example.org>
+Subject: Tuesday Check-in
+When: Occurs every Tuesday effective 1/5/2027 until 3/2/2027 from 10:00 AM to 11:00 AM (UTC-07:00) Arizona.
+Where: https://zoom.us/j/83333333333?pwd=SECRETPWD.3
+
+Topic: Tuesday Check-in
+Time: Jan 5, 2027 10:00 AM Arizona
+        Every week on Tue, until Mar 2, 2027, 9 occurrence(s)
+
+Join Zoom Meeting
+https://zoom.us/j/83333333333?pwd=SECRETPWD.3

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 wx = pytest.importorskip("wx")
-from perspective_meetings import combined_backup, combined_backup_ui
+from perspective_meetings import combined_backup, combined_backup_ui, folder_sync_journal
 from perspective_meetings.calendar_store import CalendarStore
 from perspective_meetings.combined_backup_ui import BackupOptionsDialog, RestoreOptionsDialog
 from perspective_meetings.library import Library
@@ -60,11 +60,30 @@ def test_restore_selection_excludes_unavailable_parts(monkeypatch):
         del app
 
 
+def test_restore_options_warn_when_meeting_changes_can_sync():
+    app = wx.GetApp() or wx.App(False)
+    dialog = RestoreOptionsDialog(
+        None, meetings=True, local_events=False, meetings_sync_configured=True,
+    )
+    try:
+        labels = [
+            " ".join(child.GetLabel().split()) for child in dialog.GetChildren()
+            if isinstance(child, wx.StaticText)
+        ]
+        assert any("propagate to the shared folder" in label for label in labels)
+    finally:
+        dialog.Destroy()
+        del app
+
+
 def test_local_backup_and_restore_workflow(tmp_path, monkeypatch):
     database = tmp_path / "live.sqlite3"
     archive = tmp_path / "backup.zip"
     library = Library(database)
     calendar = CalendarStore(database)
+    with library._write():
+        folder_sync_journal.initialize(library._db, "4b5e3a9d-cbe0-4b6a-83e4-a08c84c06ea8",
+                                       "32cfc0aa-0ef0-43bf-8f40-fab9c462b58c")
     library.add_meeting("Original", "https://example.test/meeting")
     calendar.add_event("Original event", "2026-12-12", "09:00", "10:00")
     calendar.close()
@@ -157,6 +176,7 @@ def test_local_backup_and_restore_workflow(tmp_path, monkeypatch):
             calendar.close()
         assert panel.discard_checks == 1 and panel.refreshed and reloads == [True]
         assert any("iCloud was not changed" in message for message in messages)
+        assert any("may later propagate to the shared folder" in message for message in messages)
     finally:
         library.close()
 

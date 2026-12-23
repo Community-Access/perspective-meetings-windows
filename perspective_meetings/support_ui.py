@@ -2,6 +2,7 @@
 
 import os
 import platform
+import re
 from urllib.parse import quote
 
 import wx
@@ -12,9 +13,32 @@ from .context_help import bind_context_help
 SUPPORT_EMAIL = "support@community-access.org"
 MAILTO_LIMIT = 1800
 
+_SECRET_RE = re.compile(
+    r"(?i)(?:api[_-]?key|token|secret|password|passphrase|auth(?:orization)?|"
+    r"access[_-]?key|client[_-]?secret|cookie|session|bearer)"
+    r"[\"']?\s*[=:]\s*[\"']?[^\s\"'\\]+"
+)
+_URL_RE = re.compile(r"(?i)\b(?:https?|zoom(?:mtg|us)?|msteams|webex|wbx|facetime(?:-audio)?)://[^\s]+")
+_WINDOWS_PATH_RE = re.compile(
+    r"(?i)\b[A-Z]:\\(?:Users|Documents and Settings)\\[^\\/\s\"']+(?:\\[^\\/\s\"']+)*"
+)
+_POSIX_HOME_RE = re.compile(r"(?<![\w.\-])/(?:home|Users)/[^/\s\"']+(?:/[^/\s\"']+)*")
+_TOKEN_RE = re.compile(r"\b(?:[A-Fa-f0-9_-]{32,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b")
+
+
+def redact_report_text(text):
+    """Redact private text before it is copied or handed to a mail program."""
+    text = _SECRET_RE.sub("[SECRET]", text)
+    text = _URL_RE.sub("[MEETING-LINK]", text)
+    text = _WINDOWS_PATH_RE.sub(r"[PATH]\\...", text)
+    text = _POSIX_HOME_RE.sub("[PATH]", text)
+    text = _TOKEN_RE.sub("[TOKEN]", text)
+    return text
+
 
 def _subject(summary):
-    return f"[Perspective Meetings for Windows {__version__}] {' '.join(summary.split())}"
+    safe_summary = redact_report_text(' '.join(summary.split()))
+    return f"[Perspective Meetings for Windows {__version__}] {safe_summary}"
 
 
 def _body(category, message, expected, steps, reply, reader):
@@ -26,7 +50,7 @@ def _body(category, message, expected, steps, reply, reader):
     lines = []
     for label, text in sections:
         if text.strip():
-            lines.extend((label, text.strip(), ""))
+            lines.extend((label, redact_report_text(text.strip()), ""))
     lines.extend((
         "About this report",
         f"Product: Perspective Meetings for Windows {__version__}",
@@ -114,6 +138,14 @@ class SupportDialog(wx.Dialog):
                         "No logs, contacts or meeting data are attached.")
         included.Wrap(self.FromDIP(560))
         root.Add(included, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+        root.Add(wx.StaticText(self, label="&Preview: exactly what will be copied"),
+                 0, wx.LEFT | wx.RIGHT, 12)
+        self.preview = wx.TextCtrl(
+            self,
+            style=wx.TE_MULTILINE | wx.TE_READONLY,
+            size=self.FromDIP((560, 180)),
+        )
+        root.Add(self.preview, 1, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
         buttons = wx.StdDialogButtonSizer()
         send = wx.Button(self, wx.ID_OK, "Open email draft")
         copy = wx.Button(self, label="Copy message")
@@ -125,6 +157,10 @@ class SupportDialog(wx.Dialog):
         self.SetSizerAndFit(root)
         self.Bind(wx.EVT_BUTTON, self.on_send, send)
         self.Bind(wx.EVT_BUTTON, self.on_copy, copy)
+        for control in (self.category, self.summary, self.message, self.expected,
+                        self.steps, self.reply, self.reader):
+            event_type = wx.EVT_TEXT if isinstance(control, wx.TextCtrl) else wx.EVT_CHOICE
+            control.Bind(event_type, lambda _event: self.refresh_preview())
         bind_context_help(self, {
             self.category: "Choose the kind of help you need.",
             self.summary: "Enter a short subject for your message.",
@@ -135,8 +171,10 @@ class SupportDialog(wx.Dialog):
             self.reader: "Optionally tell support which screen reader you use.",
             copy: "Copy the complete message for use in webmail or another mail app.",
             send: "Open your mail program with a draft. You must send it there.",
+            self.preview: "Read-only preview of the complete support message.",
         }, "Write to support. Nothing is sent until you send the draft in your mail program.",
             title="Support Help")
+        self.refresh_preview()
         self.summary.SetFocus()
 
     def _content(self):
@@ -145,6 +183,10 @@ class SupportDialog(wx.Dialog):
                      self.expected.GetValue(), self.steps.GetValue(),
                      self.reply.GetValue(), self.reader.GetStringSelection())
         return subject, body
+
+    def refresh_preview(self):
+        subject, body = self._content()
+        self.preview.SetValue(f"To: {SUPPORT_EMAIL}\nSubject: {subject}\n\n{body}")
 
     def on_copy(self, _event):
         subject, body = self._content()

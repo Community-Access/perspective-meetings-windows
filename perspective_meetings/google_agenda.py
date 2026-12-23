@@ -1,8 +1,8 @@
 """Persistent, explicitly enrolled Google account for a combined agenda.
 
 All network operations are blocking and must run on a worker thread. The record
-contains a desktop client secret and OAuth tokens, encrypted to the current
-Windows user by DPAPI. Event dictionaries are sensitive and must not be logged.
+contains protected connection metadata. Event dictionaries are sensitive and
+must not be logged.
 """
 
 import contextlib
@@ -16,10 +16,8 @@ from pathlib import Path
 from .google_auth import (
     READ_ONLY_SCOPE_NOTICE,
     SCOPE_NOTICE,
-    GoogleAuthorization,
     WindowsTokenCache,
     _post,
-    _verify_identity,
 )
 from .google_calendar import (
     GoogleCalendar,
@@ -41,17 +39,6 @@ WRITE_SCOPE_NOTICE = SCOPE_NOTICE + (
 
 class GoogleAgendaError(Exception):
     """Safe-to-display enrollment or connection state error."""
-
-
-class _MemoryCache:
-    def __init__(self):
-        self.value = None
-
-    def load(self):
-        return None if self.value is None else dict(self.value)
-
-    def save(self, data):
-        self.value = dict(data)
 
 
 @contextlib.contextmanager
@@ -117,10 +104,11 @@ def _date_range(start, end):
 class GoogleEnrollment:
     """Temporary authorized session; credentials are not persisted until selection."""
 
-    def __init__(self, path, auth, cache, calendars, write_access, request, post, lock_factory):
+    def __init__(self, path, auth, calendars, write_access, request, post, lock_factory):
         self._path = Path(path)
         self._auth = auth
-        self._cache = cache
+        self._subject = auth.account_subject()
+        self._generation = auth.binding
         self._calendars = calendars
         self._write_access = write_access
         self._request = request
@@ -144,19 +132,17 @@ class GoogleEnrollment:
             raise GoogleAgendaError("Select an available Google calendar.")
         if self._write_access and matches[0].get("accessRole") not in _WRITABLE:
             raise GoogleAgendaError("Choose a writable calendar or connect with read-only access.")
-        credentials = self._cache.load()
-        if not credentials:
-            raise GoogleAgendaError("Google sign-in expired. Start again.")
-        credentials.update({
-            "client_secret": self._auth.client_secret,
+        credentials = {
+            "subject": self._subject,
+            "grant_generation": self._generation,
             "calendar_id": calendar_id,
             "calendar_name": (matches[0].get("summary")
                               if isinstance(matches[0].get("summary"), str) else "")[:1000],
             "write_access": self._write_access,
             "binding": secrets.token_hex(24),
-            "format_version": 1,
-        })
-        with self._lock_factory(self._path):
+            "format_version": 2,
+        }
+        def save():
             cache = WindowsTokenCache(self._path)
             if self._path.exists():
                 existing = cache.load()
@@ -166,37 +152,32 @@ class GoogleEnrollment:
                 if replace_existing is not True:
                     raise GoogleAgendaError("This connection already exists. Confirm replacing it.")
             cache.save(credentials)
+
+        with self._lock_factory(self._path):
+            self._auth.run_if_current(save)
         self._used = True
         return GoogleAgenda(
             self._path, credentials["binding"], credentials["subject"], calendar_id,
             credentials["calendar_name"], self._write_access, self._request, self._post, self._lock_factory)
 
 
-def authorize_google(path, client_id, client_secret, *, consent, write_access=False, write_consent=False,
-                     browser_open=None, cancel_event=None, post=_post,
-                     verify_identity=_verify_identity, request=_request, lock_factory=_lock_file):
-    """Interactively sign in, then return an enrollment for explicit calendar selection.
+def _shared_authorization(path, write_access):
+    from .google_shared_account import SharedGoogleAccount
 
-    Read-only requests event/list read scopes and OpenID. Write mode requests
-    event read/write across all writable calendars, list read and OpenID;
-    disclose this broad grant before obtaining consent. Nothing is persisted
-    until ``enrollment.select(..., confirmed=True)``.
-    """
-    if consent is not True or type(write_access) is not bool:
-        raise ValueError("Explicit Google permission and access mode are required.")
-    if write_access and write_consent is not True:
-        raise ValueError("Explicit consent to Google's calendar write scope is required.")
-    cache = _MemoryCache()
-    auth = GoogleAuthorization(client_id, client_secret, cache, post=post,
-                               verify_identity=verify_identity, read_only=not write_access)
-    options = {"consent": True, "cancel_event": cancel_event}
-    if browser_open is not None:
-        options["browser_open"] = browser_open
-    auth.connect(**options)
+    return SharedGoogleAccount(Path(path).parent).restore(
+        "calendar_write" if write_access else "calendar_read")
+
+
+def enroll_shared_google(path, *, write_access=False, cancel_event=None, post=_post,
+                         request=_request, lock_factory=_lock_file):
+    """List calendars using an existing shared grant, without starting sign-in."""
+    if type(write_access) is not bool:
+        raise ValueError("Choose a Google access mode.")
+    auth = _shared_authorization(path, write_access)
     client = GoogleCalendar(auth, "primary", read_only=not write_access,
                             two_way_enabled=write_access, request=request, cancel_event=cancel_event)
     calendars = client.list_calendars()
-    return GoogleEnrollment(path, auth, cache, calendars, write_access, request, post, lock_factory)
+    return GoogleEnrollment(path, auth, calendars, write_access, request, post, lock_factory)
 
 
 class GoogleAgenda:
@@ -210,6 +191,7 @@ class GoogleAgenda:
         self.calendar_id = calendar_id
         self.calendar_name = calendar_name
         self.write_access = write_access
+        self.connection_format = 2
         self._request = request
         self._post = post
         self._lock_factory = lock_factory
@@ -220,8 +202,10 @@ class GoogleAgenda:
         with lock_factory(Path(path)):
             data = WindowsTokenCache(path).load()
             cls._validate(data)
-            return cls(path, data["binding"], data["subject"], data["calendar_id"],
-                       data["calendar_name"], data["write_access"], request, post, lock_factory)
+            agenda = cls(path, data["binding"], data["subject"], data["calendar_id"],
+                         data["calendar_name"], data["write_access"], request, post, lock_factory)
+            agenda.connection_format = data["format_version"]
+            return agenda
 
     @property
     def account_subject(self):
@@ -230,8 +214,15 @@ class GoogleAgenda:
 
     @staticmethod
     def _validate(data):
-        keys = ("client_id", "client_secret", "subject", "calendar_id", "binding", "refresh_token")
-        if (not isinstance(data, dict) or data.get("format_version") != 1
+        if not isinstance(data, dict):
+            raise GoogleAgendaError("The Google account is unavailable. Connect it again.")
+        version = data.get("format_version")
+        keys = ("subject", "calendar_id", "binding")
+        if version == 1:
+            keys += ("client_id", "client_secret", "refresh_token")
+        elif version == 2:
+            keys += ("grant_generation",)
+        if (version not in (1, 2)
                 or type(data.get("write_access")) is not bool
                 or not isinstance(data.get("calendar_name"), str)
                 or any(not isinstance(data.get(key), str) or not data[key] or len(data[key]) > 16384
@@ -248,9 +239,13 @@ class GoogleAgenda:
         return cache, data
 
     def _client(self, cancel_event=None):
-        cache, data = self._bound_data()
-        auth = GoogleAuthorization(data["client_id"], data["client_secret"], cache,
-                                   read_only=not self.write_access, post=self._post)
+        _, data = self._bound_data()
+        if data["format_version"] != 2:
+            raise GoogleAgendaError("Select the shared Google account and calendar again to use this legacy connection.")
+        auth = _shared_authorization(self._path, self.write_access)
+        if (auth.account_subject() != self._subject
+                or auth.binding != data["grant_generation"]):
+            raise GoogleAgendaError("The shared Google account or permission changed. Select the calendar again.")
         return GoogleCalendar(auth, self.calendar_id, read_only=not self.write_access,
                               two_way_enabled=self.write_access, request=self._request,
                               cancel_event=cancel_event)

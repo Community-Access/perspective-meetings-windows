@@ -1,6 +1,6 @@
 # Meeting transfer format, version 1
 
-Perspective Meetings 2.0 uses a UTF-8 JSON object up to 10,000,000 bytes. The file version is independent of the app version. See the [example file](meetings-v1.json).
+Perspective Meetings 2.0 and later use a UTF-8 JSON object up to 10,000,000 bytes. The file version is independent of the app version. See the [example file](meetings-v1.json).
 
 | Field | Value |
 | --- | --- |

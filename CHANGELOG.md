@@ -4,7 +4,37 @@ The Windows companion is developed in partnership with Techopolis, whose
 original work and innovation made it possible. See the
 [partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis).
 
-## Unreleased
+## Windows 2.1.0 (2026-12-23)
+
+### Added
+
+- Added clipboard recognition and explicit preview for complete Zoom and
+  Microsoft Teams invitations.
+- Added optional image conversion and resized preview preparation for JPEG,
+  PNG, HEIC and common supported image formats when choosing an iCloud contact
+  photo.
+- Added vCard (.vcf) export for a selected iCloud contact, suitable for
+  sharing or importing into Outlook and other contact applications.
+- Added iCloud contact creation, confirmed permanent deletion, photo changes,
+  and additional editable contact fields and staged-entry editing.
+- Added an off-by-default option to open an unsaved iCloud event draft after
+  adding a meeting, when a verified iCloud calendar session is already
+  available.
+- Added supported iCloud all-day events and expanded event editing in the
+  combined agenda.
+- Added Windows meeting-folder sync through a user-selected local or
+  cloud-synchronized folder, including setup preview, status, background
+  checks, pause, reconnect and grouped conflict review. Review conflicts is
+  enabled only when unresolved conflicts exist, and the setup dialog uses
+  Close because saved settings take effect immediately.
+- File > Review Sync Conflicts… (Ctrl+Shift+R) and a Review Sync Conflicts…
+  button (Alt+W) beside Read Sync Status.
+- Sync notices: if another device later undoes a conflict choice you made on
+  this PC, this PC alone shows a notice with "Keep as it is now" (recommended)
+  or "Apply my choice again". Notices are never shared.
+- Added folder-sync scenario regression tests and tests for apply-on-Enter
+  choices.
+- Help > Test Screen Reader Speech.
 
 ### Changed
 
@@ -30,9 +60,14 @@ original work and innovation made it possible. See the
   occurrence, you are asked (No by default) whether to open a local Calendar
   event filled in with its date, start time and repeat, for review before
   saving. The iCloud draft question, if enabled, follows unchanged.
-- Calendar access keys no longer clash with the menu bar: Today (Alt+Y), Find
-  events (Alt+I), Recurring events (Alt+U), Calendar view (Alt+W), Google
-  connection (Alt+G) and Outlook event sync (Alt+K).
+- Decluttered the calendar to about a dozen Tab stops. The event form moved
+  into an event editor window (New event..., Edit event... or F2; Enter or
+  Ctrl+S saves, Escape asks before discarding). Enter on an event shows a
+  read-only details list that names the meeting link without reading it and
+  hides passcodes, meeting IDs and SIP addresses in notes. Find events,
+  Recurring events, columns, sorting, refresh and backups moved into one Event
+  actions menu (button, Applications key or Shift+F10). Calendar access keys no
+  longer clash with the menu bar.
 - Folder sync: a change from another device that can't apply cleanly (same-name
   folders, a folder deleted while something was added to it, or crossing moves)
   is now shown in a predictable place and listed in Review conflicts, instead
@@ -77,43 +112,20 @@ original work and innovation made it possible. See the
   the background, and the address book, search and contact list stay usable
   while contacts load. Large address books use a faster virtual list.
 - Escape in contact Search clears it.
-
-### Added
-
-- File > Review Sync Conflicts… (Ctrl+Shift+R) and a Review Sync Conflicts…
-  button (Alt+W) beside Read Sync Status.
-- Sync notices: if another device later undoes a conflict choice you made on
-  this PC, this PC alone shows a notice with "Keep as it is now" (recommended)
-  or "Apply my choice again". Notices are never shared.
-- Added folder-sync scenario regression tests and tests for apply-on-Enter
-  choices.
-
-## Windows 2.1.0
-
-### Added
-
-- Added clipboard recognition and explicit preview for complete Zoom and
-  Microsoft Teams invitations.
-- Added optional image conversion and resized preview preparation for JPEG,
-  PNG, HEIC and common supported image formats when choosing an iCloud contact
-  photo.
-- Added field-type tabs and grouped repeated-entry editing to the iCloud
-  contact editor, including email, phone, address, URL, date and related-name
-  cards with standard and custom iPhone-style labels.
-- Added vCard (.vcf) export for a selected iCloud contact, suitable for
-  sharing or importing into Outlook and other contact applications.
-- Added iCloud contact creation, confirmed permanent deletion, photo changes,
-  and additional editable contact fields and staged-entry editing.
-- Added an off-by-default option to open an unsaved iCloud event draft after
-  adding a meeting, when a verified iCloud calendar session is already
-  available.
-- Added supported iCloud all-day events and expanded event editing in the
-  combined agenda.
-- Added Windows meeting-folder sync through a user-selected local or
-  cloud-synchronized folder, including setup preview, status, background
-  checks, pause, reconnect and grouped conflict review. Review conflicts is
-  enabled only when unresolved conflicts exist, and the setup dialog uses
-  Close because saved settings take effect immediately.
+- iCloud contacts: reordering addresses, or making one the default, no longer
+  fails for addresses created on Apple devices (their X-ABADR line now moves
+  with the address).
+- iCloud contacts: the editor now names the entry the card actually marks as
+  the default; it no longer claims the first entry is the default when iCloud
+  prefers another, and Make default on the first entry moves the preference.
+- iCloud contacts: a name containing "&" is no longer shown as an access key.
+- Access keys: no two controls share an Alt+letter in the iCloud calendar
+  window, Find events, Recurring events, the reminder window and Preferences;
+  Close buttons carry no access key (Escape closes). A test now checks the
+  release windows.
+- Folder sync: an unexpected error during a background check is reported as a
+  failed check instead of silently stopping sync until restart.
+- Google write confirmation keeps references to its own Yes and No buttons.
 
 ## Windows 2.0.0
 

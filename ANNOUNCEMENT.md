@@ -1,136 +1,122 @@
-# The meeting, the missing link, and QUILLbert's very important folder
+# QUILLbert, the arrow keys, and the invitation that explained itself
 
 *A Perspective Meetings 2.1 story from QUILLBee, QUILLbert and their friends.*
 
-The invitation said seven o'clock. The choir was ready. The accompanist had
-her music, the singers had their tea, and QUILLBee had a message from
-QUILLbert.
+The choir had a new season, a new accompanist and, according to QUILLbert,
+a new rule.
 
-"I have the link," it said.
+"From now on," he announced, "I am only going to *look* at things."
 
-Another message arrived.
+QUILLBee waited.
 
-"I have put it somewhere very safe."
+"Last time I looked at a contact, it opened. When I looked at the calendar,
+it reloaded. I looked at the address book and it asked me whether I wanted to
+discard my changes. I did not have any changes. I was only looking."
 
-There was a pause.
-
-"How safe?" asked QUILLBee.
-
-"Even I cannot find it."
-
-QUILLBee opened **Perspective Meetings for Windows 2.0**. It is a free,
+QUILLBee opened **Perspective Meetings for Windows 2.1**. It is a free,
 keyboard-friendly home for meeting links, calendars and supported iCloud
-contacts, made with blind and low-vision people in mind. The choir had a
-rehearsal to rescue.
+contacts, made with blind and low-vision people in mind. And this time,
+looking was allowed.
 
-## The folder with the good intentions
+## An invitation with everything in it
 
-QUILLbert had made a folder on his computer called Important Things. Inside
-it was another folder called Very Important Things. Inside *that* was a grocery list, a
-recipe for twelve cookies and a reminder that the cookies were not to be
-eaten before rehearsal.
+The accompanist's first message was a whole Zoom invitation: a topic, a link,
+a meeting ID, a passcode, three phone numbers and a line that said "Every
+Tuesday, 12 occurrences".
 
-There were no cookies.
+QUILLbert copied all of it. In the past he would have spent five minutes
+finding the right link in the middle. Instead, QUILLBee pressed **Ctrl+N**
+and chose **Paste invitation...**.
 
-QUILLBee made a new folder called Choir and opened it. With **Ctrl+Shift+N**
-she made Rehearsals, then another folder for concerts. Each new folder stayed
-selected, ready for the next job, instead of carrying her inside it.
-**Alt+Left** took her back up when she did go exploring.
+The app read the invitation on her own computer and showed what it found: the
+title "Choir rehearsal", the meeting link and next Tuesday at seven. Because
+the invitation said plainly how it repeated, **Use the invitation's repeat**
+was there for her to keep or clear. She kept it, applied the preview and saved
+the meeting.
 
-The accompanist sent the link again. QUILLBee saved it, along with a family
-call and the community planning meeting. Folders could be renamed and moved
-with their contents. When two meetings had the same name, their paths said
-which was which. Search found a
-meeting or folder by name; opening its details did not join the call.
-**Join** waited for her to choose it.
+"Would you like a local calendar event for it?" the app asked. No was the
+default. QUILLBee chose Yes, and the event editor opened with the date, the
+time and the weekly repeat already filled in. She read it over and pressed
+**Enter** to save.
 
-QUILLbert searched for "choir." There it was. He looked quite relieved.
-The accompanist suggested putting the recipe in a recipe folder.
+"It even knew it was every Tuesday," said QUILLbert.
 
-## A date, a link, and a choir with somewhere to be
+"It knew because the invitation said so," said QUILLBee. When an invitation
+is not clear, such as a date written 1/6/2027 that could be January or June,
+the app leaves it for you and tells you why.
 
-Next week's rehearsal needed a place on the calendar. QUILLBee pressed
-**Ctrl+Shift+C**, chose the date, added the saved meeting link and set a
-reminder. Day, week, month and agenda views gave her different ways to see
-what was coming. She could make an overnight event or a finite daily or
-weekly repeat, too.
+## Looking at a contact, just looking
 
-This calendar lives on her computer. It does not need an Outlook account or
-a sign-in. QUILLbert chose an agenda view, discovered three rehearsals and
-one dentist appointment, and agreed that the dentist should probably stay.
+Next, the accompanist had a new mobile number. QUILLBee pressed **Ctrl+Alt+3**
+for iCloud Contacts and arrowed down the list. Nothing loaded. Nothing asked a
+question. Focus stayed right where she put it.
 
-## The friends in the address book
+She pressed **Enter** on the accompanist's name. The details arrived one line
+at a time: "Work email", "Mobile", "Home address", "Birthday: March 15 (no
+year)". She could read each line with the arrow keys and copy one with
+**Ctrl+C**. Reading never changed anything.
 
-QUILLBee also uses iCloud. In Preferences she connected her Apple Account with
-an app-specific password, chose her default calendar and time zone, and
-refreshed the calendar list when she wanted it. She could browse local and
-iCloud calendars, search, arrange columns, and work with supported events.
-For the concert planning meeting she entered a start time and chose
-**60 minutes**. The end time followed along. Other presets and a custom end
-were there too, in case QUILLbert's idea for a solo required considerably
-more discussion.
+On the old mobile number she pressed **F2**. The editor opened on one page,
+with no tabs to hunt through. Each entry said exactly which one it was: "Mobile
+phone 1 of 2, default". She typed the new number, moved the work phone down
+with **Alt+Shift+Down**, and pressed **Ctrl+S**. The confirmation showed the
+whole change, including the new order, before anything went to iCloud.
 
-She found her friends by name and email in iCloud Contacts and chose who to
-include. An invitation is a choice: if she asks to send one, she reviews and
-confirms it, and iCloud handles delivery. Without that choice, the selected
-contact details are plain text in the event description, not invitations.
+QUILLbert, who was supervising, asked whether a contact could have a photo of
+a cookie.
 
-The View menu lets her open iCloud Contacts and edit supported fields.
-Some iCloud events, recurring patterns and contact formats cannot be edited;
-the [user guide](USER-GUIDE.md#icloud-calendar) explains the details.
-QUILLbert's solo remains a matter for the choir.
+"It can," said QUILLBee. "Photos from an iPhone can be replaced now, too."
 
-## A reminder with excellent timing
+## A calendar that waits for you
 
-On rehearsal day, Perspective Meetings reminded QUILLBee in the way she
-chose: a reminder window, a Windows notification, both, or neither. She
-could snooze it, dismiss it, or choose **Join** when she was ready. With the
-appropriate iCloud settings, supported iCloud events can be included too.
-Reminders work while the app is running and the computer is awake.
+Then came the calendar. QUILLbert had been nervous about this part. He
+pressed **Ctrl+Shift+C** and arrowed through **Calendar view**: Day, Week,
+Month. The agenda did not flicker or reload. The app told him once that
+**Enter** would apply his choice and **Escape** would keep the old one. He
+chose Week and pressed **Enter**.
 
-QUILLbert had set his own reminder for ten minutes before the meeting.
-At nine minutes before, he found his music. At eight minutes before, he
-remembered the cookies. At seven minutes before, he found the empty plate.
+The calendar had become a lot less crowded. A handful of Tab stops took him
+from the date to Previous and Next, through the views and the list of
+events, to **New event...**, **Edit event...** and **Event actions**.
+Everything else, from Find events to backing up the calendar, waited in that
+one menu, also on the Applications key.
 
-He joined anyway. The choir was happy to hear him.
+He pressed **Enter** on Tuesday's rehearsal. The details listed when it was,
+whether it repeated, its reminder and its meeting link, named but not read
+aloud. The passcode in the notes said "[hidden]".
 
-## One backup, and a place to keep it safe
+"Good," said QUILLbert. "I was going to read it out loud."
 
-After rehearsal, QUILLBee chose **File > Back Up...**. In one ZIP she could
-choose the meeting library, local calendar events, iCloud events and iCloud
-contacts, with a date range for events. Meetings and folders, including
-Trash, could come along together. Import and export of meeting entries are
-available separately, with a preview before an import is applied.
+## Two computers, one choir folder
 
-"Can I put the backup in Important Things?" asked QUILLbert.
+QUILLBee keeps a laptop for rehearsals and a desktop at home. In
+**File > Preferences > Meeting folder sync** she chose a folder in her cloud
+storage on each one. Setup showed a preview of what would be merged; nothing
+was replaced.
 
-"You can," said QUILLBee. "But perhaps give it a name we will remember."
+There was one surprise. Both computers already had a folder called Choir.
 
-The ZIP is **not encrypted** and can contain private links, passcodes, events
-and contacts, so keep it somewhere private. A combined restore replaces the
-selected local library or calendar; it does not write to iCloud. A
-date-limited local calendar backup omits other events, and recurring
-resources can include occurrences outside the selected range. Read the
-[backup and restore guidance](USER-GUIDE.md) before restoring.
+In the old days that might have meant one of them quietly went missing.
+This time both folders stayed in view, and once QUILLBee had stopped typing
+for a moment, the app said "1 meeting sync item needs review. Opening review."
+The review listed the difference one line at a time and recommended that the
+folder with more meetings keep the name. Nothing changed until she confirmed.
+She chose to rename the other one "Choir (2)" and moved its two meetings
+across later. Meeting links and passcodes never appeared in the review.
 
-## The little things that make it yours
+"Is that a backup?" asked QUILLbert.
 
-QUILLBee put the calendar and contact columns in the order she preferred,
-chose a date format, and set her reminder preferences. She could use the
-system tray, start the app at sign-in, and choose whether a copied meeting
-link is offered in an empty field. Eligible confirmations can be remembered
-and restored later; important decisions such as replacing data or sending
-invitations still ask.
+"No," said QUILLBee. "Sync shares the library. A backup is still a backup."
+She made one with **File > Back Up...** anyway.
 
-**Ctrl+Shift+P** found commands by name. **F1** explained the focused control,
-and **F6** brought the status into reach. The
-[keyboard reference](USER-GUIDE.md#keyboard-reference) has the rest.
+## Said once, in the right place
 
-When QUILLbert had a question that was not answered by "try looking in the
-choir folder," he chose **Help > Get Help from Support...**, or
-**Ctrl+Alt+F2**. The app prepared a message in his own email program; he
-could review and send it there, or copy it into webmail. Nothing was sent
-for him.
+Throughout all of this, the app spoke up only when it had something to say:
+"Copied.", "Event saved", "Moved to 2 of 2." NVDA and JAWS said it without
+moving her focus, and her braille display showed it too. QUILLbert tried
+**Help > Test Screen Reader Speech** and heard the app tell him which way it
+had reached his screen reader. **F6** still read the latest status whenever
+he wanted to hear it again.
 
 ## Made together
 
@@ -138,16 +124,18 @@ Perspective Meetings for Windows is a partnership with
 [Techopolis](https://techopolis.app/), building on the original Apple app by
 Michael Doise. Thank you to Michael Doise, Taylor Arndt and the Techopolis
 team for their work and innovation, and to Michael Babcock for his tremendous
-and valued feedback. Thank you to everyone in the community who helps us
-make getting together a little easier.
+and valued feedback. Thank you to everyone who told us what it was like to
+press Down Arrow and have something happen. That is how this release began.
 
-Explore the [user guide](USER-GUIDE.md), see
-[what's new](WHATS-NEW.md), read the [release notes](RELEASE-NOTES.md), or
-visit the [Perspective Meetings releases page](https://github.com/Community-Access/perspective-meetings-windows/releases)
+Read [what's new](WHATS-NEW.md), the [release notes](RELEASE-NOTES.md) and
+the [user guide](USER-GUIDE.md), or visit the
+[Perspective Meetings releases page](https://github.com/Community-Access/perspective-meetings-windows/releases)
 for the Windows installer and portable edition. The project is
 [open source](https://github.com/Community-Access/perspective-meetings-windows).
+The [Perspective Meetings 2.0 story](https://github.com/Community-Access/perspective-meetings-windows/blob/v2.0.0/ANNOUNCEMENT.md)
+is still there, cookies and all.
 
-The next rehearsal began on time. QUILLBee found the link exactly where she
-left it. QUILLbert brought a fresh plate of cookies.
+On Tuesday the rehearsal began on time. QUILLbert arrowed through every
+contact in the choir, just to see what would happen.
 
-This time, he labeled the folder **Recipes**.
+Nothing did. He was delighted.

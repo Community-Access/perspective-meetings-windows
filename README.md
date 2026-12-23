@@ -59,8 +59,15 @@ through Preferences for users who choose a shared local or synchronized folder.
 
 In New Meeting, choose **Paste invitation** to preview a full Zoom or Microsoft
 Teams invitation. Parsing is local; review the link and choose at most one
-occurrence. Repeating schedules and end times are not imported. Standalone
-meeting links still work.
+occurrence. A repeat the invitation states plainly is offered for you to
+confirm; unclear repeats and end times are not imported. Standalone meeting
+links still work.
+
+In iCloud Contacts, arrowing through the list never loads a contact. Enter
+shows a read-only list of the contact's details; F2 edits it on one page of
+named sections, with Ctrl+S to review and save. In the calendar, view and
+source choices apply when you press Enter, and less frequent commands are in
+one Event actions menu.
 
 After installing dependencies, double-click [run.bat](run.bat) to start the
 app from source. The launcher reports missing Python or wxPython; it does not
@@ -141,7 +148,7 @@ For detailed instructions, see the [user guide](USER-GUIDE.md),
 [release notes](RELEASE-NOTES.md) and
 [changelog](CHANGELOG.md).
 
-Read the [Perspective Meetings 2.0 announcement](ANNOUNCEMENT.md).
+Read the [Perspective Meetings 2.1 announcement](ANNOUNCEMENT.md).
 
 ## Accessibility and license
 

@@ -1,47 +1,82 @@
 # What's new in Perspective Meetings for Windows
 
-## Next release (in development)
-
-iCloud Contacts now separates reading from editing. Arrow through the contact
-list without loading anything, then press Enter to open a contact and read its
-details one line at a time; Ctrl+C copies a value. Press F2, or Enter on a
-detail, to edit. The editor is a single page of sections instead of tabs. Each
-email, phone or address says which one it is, such as "Work email 1 of 2",
-with its own Label and Remove buttons. Ctrl+S reviews and saves; Escape
-cancels. Less common actions are in Contact actions or the Applications key.
-
-Contacts also opens faster and no longer freezes the window. You can search,
-browse and change address book while iCloud is still loading.
-
-In Events, the view, source, iCloud calendar and sort choices preview as you
-arrow and apply when you press Enter, so arrowing no longer reloads the
-calendar. Escape keeps the previous value.
-
-Messages are spoken by NVDA or JAWS without moving focus when the app can reach
-the screen reader; F6 still reads the status.
-
 ## Windows 2.1.0
 
-Perspective Meetings 2.1.0 turns more of the work around meetings into simple,
-intentional actions.
+**Arrow to look. Press Enter to act.**
 
-Paste a complete Zoom or Microsoft Teams invitation to preview its title,
-meeting links and a single occurrence. The app can also recognize a full
-invitation or a supported meeting link on the clipboard when you return to a
-new-meeting window. Standalone links remain supported.
+Version 2.1.0 is about calm. Moving through a list, a contact or a calendar
+choice never sets anything off on its own any more: you read first, and things
+happen when you decide. Along the way, invitations got smarter, contacts got a
+proper reading view, and your meeting library can now travel between your PCs.
 
-iCloud contact editing is easier to scan, with field-type tabs for name,
-organization, email, phone, address, URL, date, related name, note and other
-fields. Repeated entries are shown as separate editable cards with iPhone-style
-labels and custom-label support. You can browse for a photo and the app prepares
-supported image formats for iCloud. A loaded contact can be exported as a
-standard vCard (.vcf) file for sharing or importing into Outlook or another
-contact application.
+### Paste the whole invitation
 
-The iCloud calendar and contact experience includes additional editable
-fields, contact creation and confirmed deletion, supported all-day events,
-expanded agenda editing and an optional verified-session draft after saving a
-meeting.
+Copy an entire Zoom or Microsoft Teams invitation, open a new meeting and
+choose **Paste invitation...**. The app reads it on your computer and shows
+you the title, the meeting links and the dates it found, so you can choose
+the link you want and at most one date before applying anything. When the
+invitation states its repeat plainly, such as "Every day, 365 occurrences" or
+an Outlook "Occurs every Monday" line with an end, **Use the invitation's
+repeat** is offered for you to confirm. Dates that could be read two ways,
+such as 1/6/2027, are left for you to enter, and the preview says why.
+
+After you save a meeting from an invitation with a chosen date, the app asks
+whether to create a local calendar event for it (No is the default). The event
+opens filled in for you to review; nothing is saved until you choose Save.
+
+### Contacts you can read before you edit
+
+In iCloud Contacts, arrowing through the list no longer loads anything. Press
+Enter on a contact and its **Details** appear one fact per line, such as "Work
+email: ada@example.org" or "Birthday: March 15 (no year)". Ctrl+C copies a
+line. When you want to change something, press F2, or Enter on the line itself.
+
+The editor is now a single page of sections instead of eleven tabs. Every
+email, phone and address says which one it is, such as "Work email 1 of 2,
+default", with its own Label and Remove buttons. Alt+Shift+Up and
+Alt+Shift+Down reorder entries, and Alt+Shift+Home makes one the default.
+Ctrl+S reviews the complete change before anything goes to iCloud; Escape
+cancels and asks first if you changed something. Photos added on an iPhone can
+now be replaced, removed or saved to a file, birthdays without a year are
+editable, and social profiles have their own section.
+
+Contacts also opens without freezing the window. You can search and browse
+while iCloud is still loading, and the second time you open it in a session it
+is much faster.
+
+### A quieter calendar
+
+The calendar now has about a dozen Tab stops instead of forty. The event form
+moved into its own window: choose **New event...** or press F2 on an event,
+then Enter or Ctrl+S to save. Press Enter on an event for a read-only details
+list that names the meeting link without reading it out and hides passcodes and
+meeting IDs in the notes. Everything else, from Find events to backups, is in
+one **Event actions** menu, also on the Applications key. Calendar view,
+source and sort choices preview while you arrow and apply when you press
+Enter, so arrowing no longer reloads your agenda.
+
+### Your meeting library on more than one PC
+
+Meeting folder sync shares your meetings and folders between Windows PCs
+through a folder you choose, such as one in OneDrive or Dropbox. Setup shows a
+preview and merges rather than replaces. If two PCs disagree, for example both
+already had a folder called "Work", nothing goes missing: everything stays
+visible, and **Review Sync Conflicts** (Ctrl+Shift+R) shows the differences
+one line at a time, with a recommendation you confirm. Meeting links and
+passcodes are never shown in the review.
+
+### Heard, not just shown
+
+Messages such as "Copied." or "Event saved" are now spoken, and brailled,
+through NVDA and JAWS without moving your focus, and sent to Narrator as
+notifications. **Help > Test Screen Reader Speech** checks the route on your
+computer. F6 still reads the latest status whenever you want it again.
+
+Access keys were tidied too: within each window, no two controls share an
+Alt+letter, and Close buttons rely on Escape.
+
+See the [release notes](RELEASE-NOTES.md) for limitations and the
+[changelog](CHANGELOG.md) for the full list of changes.
 
 ## Windows 2.0.0 reference
 

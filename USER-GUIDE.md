@@ -10,6 +10,10 @@ Outlook or a Microsoft account.
 - [Try your first meeting and folder](#try-your-first-meeting-and-folder) for
   a safe practice exercise.
 - [Back up your data](#back-up-your-data) before replacing important data.
+- [Use meeting folder sync on Windows](#use-meeting-folder-sync-on-windows) to
+  share your meeting library between your PCs through a folder you choose.
+- [iCloud Contacts](#icloud-contacts) to read a contact line by line and edit
+  it in one page.
 - [Use the local calendar](#use-the-local-calendar) or review
   [iCloud Calendar](#icloud-calendar), including supported operations and limitations.
 - [Keyboard reference](#keyboard-reference) and
@@ -64,6 +68,15 @@ Perspective Meetings from the Start menu. To use the portable edition, extract
 the ZIP to a writable folder and open **Perspective Meetings.exe** inside it.
 The portable edition keeps its data in that folder, so keep the folder and
 its data together when moving or backing it up.
+
+### Upgrade from an earlier version
+
+Close Perspective Meetings first. The installer installs over an earlier
+version and keeps your meetings, calendar and settings. For the portable
+edition, extract the new ZIP to a **new** folder, then copy the `data` folder
+from your old portable folder into it. Keep the old folder until you have
+checked that everything is there; the `data` folder holds private links and is
+not encrypted.
 
 ### Run from source
 
@@ -618,56 +631,111 @@ implemented and validated background mechanism becomes available.
 
 ## Use the local calendar
 
-Press Ctrl+Shift+C or choose **View > Events**. The calendar displays
-local events in day, week, month or agenda view. Enter an agenda date in the
-format shown beside the field and choose Show date, or use Previous, Next and Today.
-Ctrl+G focuses the date field; enter a date and press Enter. Choose a jump
-interval of day, week, month or year, then use Previous and Next or Alt+Left
-and Alt+Right. The default interval follows the current view. At the end of a
-month or on leap day, jumps use the last valid day of the destination month.
-Select an event and press Enter or choose Event details to read its available
-details without editing it or opening its link. The list and details may
-contain private meeting links. Viewing details does not discard an unsaved draft.
+Press Ctrl+Shift+C or choose **View > Events**. The calendar shows local events
+in day, week, month or agenda view. It is laid out so that Tab visits only what
+you use every day, in this order:
+
+1. **Agenda date**, in the format shown beside it. Type a date and press Enter
+   to go there. Ctrl+G brings you back to this field from anywhere in the
+   calendar.
+2. **Previous**, **Next** and **Today**. Alt+Left and Alt+Right also move back
+   and forward.
+3. **Calendar view** and **Calendar source**, and **iCloud calendar** when an
+   iCloud source is chosen.
+4. **Events**, the list of events in view.
+5. **New event...**, **Open details**, **Edit event...**, **Delete event** and
+   **Event actions**.
+6. The read-only calendar status. F6 reads it too.
+
+### Choices apply when you mean them
 
 **Calendar view**, **Calendar source**, **iCloud calendar**, **Sort by** and
 **Sort order** apply a new choice only when you mean it. Arrowing through a
-choice previews it; the first time, the app says to press Enter to apply or
-Escape to keep the current value. The choice applies when you press Enter,
-when you Tab or click away, or when you pick it from the open drop-down. Press
-Escape to restore the previous value.
+choice previews it; the first time, the app says to press Enter or Tab to
+apply it, or Escape to keep the current value. The choice applies when you
+press Enter, when you Tab or click away, or when you pick it from the open
+drop-down. Press Escape to restore the previous value. Nothing reloads while
+you are still arrowing.
 
-Choose New event, enter a title, optional meeting link, date, and start and
-end times in 24-hour `HH:MM` format, then choose Save event. Choose Ends the
-next day for an overnight event. Select Join selected event to open its saved
-link explicitly; saving and reminders never join a meeting.
-In the Events view, New event opens a compact local-event form; Ctrl+Enter saves
-it. New iCloud event opens the iCloud form, using the currently selected iCloud
-calendar when available. Use the iCloud calendar selector to switch which
-iCloud events are shown; Combined view continues to include local events.
-From a selected meeting, Ctrl+Shift+L starts a local event and Ctrl+Shift+I
-starts an iCloud event, carrying over its title and link.
-From the library, Meeting > Create Local Calendar Event from Selected Meeting
-opens an unsaved local event draft prefilled with that meeting's name and link;
-enter the date and times and choose Save event. This does not schedule an
-external meeting or send an invitation.
-Select a local event and choose Edit selected to load its fields, or Delete
-selected and confirm to remove it. Unsaved changes prompt before an action that would
-discard them. The calendar is local and separate from the meeting library.
-When creating an event, Repeat supports a finite daily or weekly series of
-2 to 366 occurrences at intervals of 1 to 30 days or weeks. When editing or
-deleting a recurring event, choose one occurrence or the whole remaining series.
-Optionally enable a separate reminder and enter its lead time before saving an event.
-Calendar > Manage Local Reminders lists reminders and lets you add another reminder
-for an event that already has one, edit, delete, snooze or dismiss it.
-Reminders appear in the app only while it is running and the device is awake;
-they are not guaranteed and overdue reminders expire at the end of the event.
-The calendar uses system-local wall time. Daylight-saving transitions and
-clock changes have not been independently validated.
+### Read an event
 
-Use the calendar's backup and restore buttons for its separate, unencrypted
+Arrowing through **Events** only selects; it never opens anything. Press Enter
+(or choose **Open details**) to show **Details for** the event: a read-only
+list with one fact per line, such as when it happens, its time zone, whether it
+repeats, its location, attendees, notes, reminder and calendar. Use the arrow
+keys to read the lines and Ctrl+C to copy one. The meeting link is named but
+never read out, and notes have web addresses, passcodes, meeting IDs and
+similar private details hidden. Enter on the meeting-link line offers **Join
+meeting** or **Copy link**; Enter on another line edits that field. Escape
+closes the details and returns you to the same event. For iCloud events, more
+details may arrive a moment later; the app says so only if you are still on
+that event.
+
+### Create and change events
+
+Choose **New event...** (Alt+N) to open the event editor. Enter a title, an
+optional meeting link, the date, and start and end times in 24-hour `HH:MM`
+format. Choose **Ends the next day** for an overnight event. **Repeat** creates
+a finite daily or weekly series of 2 to 366 occurrences at intervals of 1 to
+30 days or weeks. You can also turn on the first reminder and choose how many
+minutes before the event it appears. Press Enter or Ctrl+S, or choose
+**Save**, to save. Escape closes the editor and asks first if you changed
+anything.
+
+After saving, focus moves to the new event in the list and you hear it, for
+example "Event saved: Choir rehearsal, ...". To change an event, select it and
+press F2 or choose **Edit event...**; to delete it, press Delete or choose
+**Delete event** and confirm. When editing or deleting a recurring event, choose
+one occurrence or the whole remaining series. F2 and Delete work on the list
+only, so Delete still deletes text while you are typing in a field.
+
+Join an event's saved link explicitly with **Join meeting** in Event actions
+or in its details; saving and reminders never join a meeting. From a selected
+meeting, Ctrl+Shift+L starts a local event and Ctrl+Shift+I starts an iCloud
+event, carrying over its title and link. From the library, **Meeting > Create
+Local Calendar Event from Selected Meeting** opens the editor prefilled with
+that meeting's name and link. When you save a new meeting from a pasted
+invitation and chose one of its dates, the app asks (No by default) whether to
+open a local event for it, with the date, start time and any repeat filled in
+for you to review. None of this schedules an external meeting or sends an
+invitation.
+
+### Event actions
+
+Less frequent commands live in one menu. Open it with **Event actions**, the
+Applications key or Shift+F10. Event commands come first (open, edit, delete,
+join, new event, new iCloud event), followed by three submenus:
+
+- **Go:** previous and next, Today, previous and next event (Alt+Shift+Left
+  and Alt+Shift+Right), Go to date (Ctrl+G), Jump by, **Find events...**
+  (Ctrl+F) and **Recurring events...**.
+- **View:** Calendar view, Calendar source, Sort by, Sort order and **Choose
+  columns...**.
+- **Accounts and data:** Refresh calendars (F5), and backing up or restoring
+  the local calendar.
+
+**Jump by** sets how far Previous and Next move: the current view (the
+default), a day, week, month or year, or to the previous or next event. At the end of a month or on leap day, jumps use
+the last valid day of the destination month.
+
+### Reminders
+
+Calendar > Manage Local Reminders lists reminders and lets you add another
+reminder for an event that already has one, edit, delete, snooze or dismiss it.
+Reminders appear only while the app is running and the device is awake; they
+are not guaranteed, and overdue reminders expire at the end of the event. The
+calendar is local and separate from the meeting library, and uses
+system-local wall time. Daylight-saving transitions and clock changes have not
+been independently validated.
+
+### Back up the local calendar
+
+Choose **Back up local calendar...** or **Restore local calendar...** under
+Event actions > Accounts and data for the calendar's separate, unencrypted
 database. Restoring replaces calendar events and reminders but not meetings.
-Calendar backups can include complete links and passcodes. Time-zone conversion,
-monthly or indefinite recurrence and local-calendar invitations are not supported.
+Calendar backups can include complete links and passcodes. Time-zone
+conversion, monthly or indefinite recurrence and local-calendar invitations are
+not supported.
 
 Help > Privacy Policy and the About dialog offer the supplied
 [Privacy Policy link](https://jeffbishop.com/perspective-meetings/privacy-policy.html);
@@ -915,9 +983,12 @@ not mean there are no matching contacts.
 #### Hearing messages with a screen reader
 
 Results such as "Copied." or "Editing Ada Lovelace. Ctrl+S saves, Escape
-cancels." are spoken by NVDA or JAWS without moving focus, when the app can
-reach the screen reader. Otherwise, and with Narrator, press F6 (View > Read
-Status) to read the latest status.
+cancels." are spoken, and shown on a braille display, through NVDA or JAWS
+without moving focus. Narrator and other UI Automation screen readers receive
+them as notifications. To check which route your screen reader uses, choose
+**Help > Test Screen Reader Speech**: it speaks a short phrase and then shows
+how it was sent. If you ever miss a message, press F6 (View > Read Status) to
+read the latest status.
 
 ### Invitations and iCloud events
 
@@ -968,13 +1039,13 @@ columns. The event context menu provides actions and sorting. Alt+Shift+Left
 and Alt+Shift+Right move to the previous or next event, starting at the selected
 event or the displayed date.
 
-Choose Recurring events to browse series or individual occurrences from Local,
+Choose **Recurring events...** under Event actions > Go to browse series or individual occurrences from Local,
 iCloud, or both. The view is read-only. Choose the inclusive date range for
 occurrences and Refresh recurring events to load them. Unsupported patterns,
 exceptions and truncated results are reported rather than silently treated as
 complete; use the original calendar to make changes.
 
-Choose Find events or press Ctrl+F in the calendar to search titles, descriptions
+Choose **Find events...** under Event actions > Go, or press Ctrl+F in the calendar, to search titles, descriptions
 and participants within an inclusive date range. Search the current source or
 Local and iCloud together. Local events do not store descriptions or
 participants, so those fields cannot match local events. Search reports skipped
@@ -994,15 +1065,16 @@ Use **New iCloud event** for event creation.
 The calendar and contacts tables let you choose which fields are displayed
 and their order. This also shapes the information presented to a screen reader.
 
-1. In the calendar, choose **Choose columns**. In iCloud Contacts, open
-   **Contact actions...** and choose **Choose columns...**.
+1. In the calendar, open **Event actions**, then **View**, and choose
+   **Choose columns...**. In iCloud Contacts, open **Contact actions...** and
+   choose **Choose columns...**.
 2. In the calendar, use the arrow keys to select a field and Space to show or
    hide it. In Contacts, select an item in the visible or hidden list and use
    **Hide selected column** or **Show selected column**. Choose **Move up**
    or **Move down** to change the order. At least one item must remain visible.
 3. Choose OK to apply your choices, or Cancel to leave them unchanged. In the
-   calendar, use **Sort by** and **Sort order** to arrange the events; press
-   Enter to apply a choice. Contact actions provides contact sorting.
+   calendar, use **Sort by** and **Sort order** under Event actions > View to
+   arrange the events. Contact actions provides contact sorting.
 4. Browse the updated list. If the order does not suit you, open the columns
    dialog again and adjust it.
 
@@ -1040,6 +1112,13 @@ available as preferences.
 | Ctrl+Alt+3 | Show iCloud Contacts view |
 | Ctrl+Shift+C | Show Events view |
 | Ctrl+F | Find events while the calendar is open |
+| Ctrl+G in the calendar | Go to the agenda date field |
+| Enter in the calendar's Events list | Show the event's details |
+| F2 in the calendar's Events list | Edit the selected event |
+| Delete in the calendar's Events list | Delete the selected event (asks first) |
+| Applications key or Shift+F10 in the calendar | Open Event actions |
+| Enter or Ctrl+S in the event editor | Save the event |
+| Escape in the calendar's details | Close the details and return to the event |
 | Ctrl+Shift+P | Open command palette |
 | Ctrl+Alt+F2 | Get Help from Support |
 | F5 | Refresh the current view; also request meeting sync when active |

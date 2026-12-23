@@ -130,7 +130,7 @@ class RemindersDialog(wx.Dialog):
         row = wx.BoxSizer(wx.HORIZONTAL)
         self.snooze = wx.Button(self, label="&Snooze 5 minutes")
         self.dismiss = wx.Button(self, label="&Dismiss")
-        close = wx.Button(self, wx.ID_CLOSE, label="&Close")
+        close = wx.Button(self, wx.ID_CLOSE, label="Close")
         row.Add(self.snooze, 0, wx.RIGHT, 8)
         row.Add(self.dismiss, 0, wx.RIGHT, 8)
         row.Add(close)

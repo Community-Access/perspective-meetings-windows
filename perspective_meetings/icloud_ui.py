@@ -89,7 +89,7 @@ class ICloudDialog(wx.Dialog):
         )
         description.Wrap(self.FromDIP(700))
         root.Add(description, 0, wx.ALL | wx.EXPAND, 10)
-        self.account_button = wx.Button(self.panel, label="Open &Apple Account in Browser")
+        self.account_button = wx.Button(self.panel, label="Open Apple Account in &Browser")
         root.Add(self.account_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self.inputs = {}
         email_label = self._text(root, "email", "Apple Account &email:",
@@ -97,7 +97,7 @@ class ICloudDialog(wx.Dialog):
         password_label = self._text(root, "password", "App-specific &password:",
                                     style=wx.TE_PASSWORD)
         self.connect_button = wx.Button(
-            self.panel, label="&Retry connection" if self.saved_account else "&Connect")
+            self.panel, label="Retr&y connection" if self.saved_account else "&Connect")
         root.Add(self.connect_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         if self.saved_account:
             for control in (self.account_button, email_label, self.inputs["email"],
@@ -118,7 +118,7 @@ class ICloudDialog(wx.Dialog):
         calendar_panel.SetSizer(calendar_sizer)
         root.Add(self.calendar_pane, 0, wx.ALL | wx.EXPAND, 8)
         self._text(root, "title", "Event &title:")
-        self.all_day = wx.CheckBox(self.panel, label="All &day")
+        self.all_day = wx.CheckBox(self.panel, label="&All day")
         root.Add(self.all_day, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self._text(root, "start_date", f"Start &date ({self.date_format.label}):")
         self._text(root, "start_time", "&Start time (24-hour HH:MM):")
@@ -128,8 +128,8 @@ class ICloudDialog(wx.Dialog):
             "90 minutes", "120 minutes"])
         self.duration.SetSelection(0)
         root.Add(self.duration, 0, wx.ALL | wx.EXPAND, 6)
-        self._text(root, "end_date", f"End d&ate ({self.date_format.label}; last day for all-day events):")
-        self._text(root, "end_time", "&End time (24-hour HH:MM):")
+        self._text(root, "end_date", f"E&nd date ({self.date_format.label}; last day for all-day events):")
+        self._text(root, "end_time", "End ti&me (24-hour HH:MM):")
         root.Add(wx.StaticText(self.panel, label="Time &zone (IANA name):"),
                  0, wx.LEFT | wx.RIGHT, 10)
         zones = sorted(available_timezones())
@@ -150,11 +150,11 @@ class ICloudDialog(wx.Dialog):
         self._text(root, "interval", "Repeat every (days, weeks, months or years):", "1")
         self._text(root, "count", "Number of occurrences:", "1")
         self._text(root, "location", "&Location (optional):")
-        self._text(root, "description", "D&escription (optional):", style=wx.TE_MULTILINE)
+        self._text(root, "description", "Descripti&on (optional):", style=wx.TE_MULTILINE)
         self.inputs["description"].SetMinSize(self.FromDIP((-1, 80)))
         self._text(root, "categories", "Categories (one per line, optional):", style=wx.TE_MULTILINE)
         self.inputs["categories"].SetMinSize(self.FromDIP((-1, 60)))
-        self._text(root, "meeting_url", "Meeting &link (optional):",
+        self._text(root, "meeting_url", "Meeting lin&k (optional):",
                    meeting.get("url", "") if meeting else "")
         self.event_choices = {}
         for key, label in (("availability", "Show time as:"), ("privacy", "Privacy:"),
@@ -175,11 +175,11 @@ class ICloudDialog(wx.Dialog):
         self.select_contacts_button = wx.Button(recipients, label="Select contacts for a new event...")
         self.clear_contacts_button = wx.Button(recipients, label="Clear all recipients")
         recipient_sizer.Add(self.select_contacts_button, 0, wx.ALL, 8)
-        recipient_sizer.Add(wx.StaticText(recipients, label="Recipient &email address:"),
+        recipient_sizer.Add(wx.StaticText(recipients, label="Recipient email address:"),
                             0, wx.LEFT | wx.RIGHT, 8)
         self.recipient_email = wx.TextCtrl(recipients)
         recipient_sizer.Add(self.recipient_email, 0, wx.ALL | wx.EXPAND, 8)
-        self.add_recipient_button = wx.Button(recipients, label="Add email &recipient")
+        self.add_recipient_button = wx.Button(recipients, label="Add email recipient")
         recipient_sizer.Add(self.add_recipient_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         recipient_sizer.Add(wx.StaticText(recipients, label="Recipients for a new event:"),
                             0, wx.LEFT | wx.RIGHT, 8)
@@ -204,9 +204,9 @@ class ICloudDialog(wx.Dialog):
             browse, value="Select an iCloud calendar, then choose Refresh events to load its events.",
             style=wx.TE_READONLY | wx.TE_MULTILINE, size=self.FromDIP((-1, 55)))
         browse_sizer.Add(self.browse_help, 0, wx.ALL | wx.EXPAND, 8)
-        self.refresh_button = wx.Button(browse, label="&Refresh events")
+        self.refresh_button = wx.Button(browse, label="Refres&h events")
         browse_sizer.Add(self.refresh_button, 0, wx.ALL, 8)
-        browse_sizer.Add(wx.StaticText(browse, label="&Events and series:"), 0, wx.LEFT | wx.RIGHT, 8)
+        browse_sizer.Add(wx.StaticText(browse, label="E&xisting events and series:"), 0, wx.LEFT | wx.RIGHT, 8)
         self.event_list = wx.ListBox(browse, size=self.FromDIP((650, 120)))
         browse_sizer.Add(self.event_list, 0, wx.ALL | wx.EXPAND, 8)
         row = wx.BoxSizer(wx.HORIZONTAL)

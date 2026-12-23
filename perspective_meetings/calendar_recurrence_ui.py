@@ -40,7 +40,7 @@ class RecurringEventsDialog(wx.Dialog):
         initial = parent.source_choice.GetStringSelection()
         self.source.SetStringSelection(initial if initial in ("Local", "iCloud", "Combined") else "Local")
         choices.Add(self.source, 0, wx.RIGHT, 12)
-        choices.Add(wx.StaticText(self, label="&Show:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5)
+        choices.Add(wx.StaticText(self, label="Sho&w:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5)
         self.mode = wx.Choice(self, choices=["Series", "Occurrences"])
         self.mode.SetSelection(0)
         choices.Add(self.mode)

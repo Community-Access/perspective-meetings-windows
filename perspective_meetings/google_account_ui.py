@@ -162,7 +162,7 @@ class GoogleAccountDialog(wx.Dialog):
         self.status = wx.TextCtrl(panel, style=wx.TE_READONLY | wx.TE_MULTILINE,
                                   size=self.FromDIP((-1, 140)))
         root.Add(self.status, 0, wx.ALL | wx.EXPAND, 8)
-        self.close_button = wx.Button(panel, wx.ID_CANCEL, "&Close")
+        self.close_button = wx.Button(panel, wx.ID_CANCEL, "Close")
         root.Add(self.close_button, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
         panel.SetSizer(root)
         panel.SetupScrolling(scroll_x=False)

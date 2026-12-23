@@ -571,7 +571,7 @@ class GoogleContactsDialog(wx.Dialog):
         self.status = wx.TextCtrl(self, value="Connecting to Google Contacts.",
                                   style=wx.TE_READONLY)
         root.Add(self.status, 0, wx.ALL | wx.EXPAND, 8)
-        self.close_button = wx.Button(self, wx.ID_CANCEL, "&Close")
+        self.close_button = wx.Button(self, wx.ID_CANCEL, "Close")
         root.Add(self.close_button, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
         self.SetSizer(root)
         self.SetSize(self.FromDIP((700, 780)))

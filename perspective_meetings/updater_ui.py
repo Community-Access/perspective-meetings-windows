@@ -37,7 +37,7 @@ class UpdateCheckDialog(wx.Dialog):
         root.Add(self.details, 1, wx.ALL | wx.EXPAND, 10)
         row = wx.BoxSizer(wx.HORIZONTAL)
         self.check_button = wx.Button(self, label="&Check now")
-        close_button = wx.Button(self, wx.ID_CLOSE, label="&Close")
+        close_button = wx.Button(self, wx.ID_CLOSE, label="Close")
         row.Add(self.check_button, 0, wx.RIGHT, 8)
         row.Add(close_button)
         root.Add(row, 0, wx.ALL, 10)

@@ -77,7 +77,7 @@ class ReminderWindow(wx.Frame):
                        self.hide_button):
             actions.Add(button, 0, wx.RIGHT, 8)
         root.Add(actions, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        root.Add(wx.StaticText(panel, label="&Status:"), 0, wx.LEFT | wx.RIGHT, 10)
+        root.Add(wx.StaticText(panel, label="S&tatus:"), 0, wx.LEFT | wx.RIGHT, 10)
         self.status = wx.TextCtrl(panel, value="No reminders.",
                                   style=wx.TE_READONLY | wx.TE_MULTILINE)
         root.Add(self.status, 0, wx.EXPAND | wx.ALL, 10)

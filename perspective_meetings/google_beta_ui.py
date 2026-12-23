@@ -338,7 +338,12 @@ class GoogleWriteConfirmation(wx.Dialog):
         self.SetSizer(root)
         self.SetSize(self.FromDIP((680, 460)))
         self.SetMinSize(self.FromDIP((400, 250)))
-        no_button = self.FindWindow(wx.ID_NO)
+        # Keep the dialog's own buttons rather than looking them up by ID, so an
+        # ID-based search can never land on a same-ID button in another window
+        # (the folder-sync conflict dialog once disabled its parent's Close).
+        self.yes_button = buttons.GetAffirmativeButton()
+        self.no_button = buttons.GetNegativeButton()
+        no_button = self.no_button
         no_button.SetDefault()
         self.SetDefaultItem(no_button)
         no_button.SetFocus()
@@ -355,7 +360,7 @@ class GoogleWriteConfirmation(wx.Dialog):
     def _on_key(self, event):
         if (event.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER)
                 and event.GetModifiers() == wx.MOD_NONE):
-            answer = (wx.ID_YES if wx.Window.FindFocus() == self.FindWindow(wx.ID_YES)
+            answer = (wx.ID_YES if wx.Window.FindFocus() is self.yes_button
                       else wx.ID_NO)
             self.EndModal(answer)
         else:
@@ -363,7 +368,7 @@ class GoogleWriteConfirmation(wx.Dialog):
 
     def _set_no_default(self):
         if self and not self.IsBeingDeleted():
-            no_button = self.FindWindow(wx.ID_NO)
+            no_button = self.no_button
             if no_button:
                 no_button.SetDefault()
                 self.SetDefaultItem(no_button)
@@ -549,7 +554,7 @@ class GoogleBetaDialog(wx.Dialog):
         self.status = wx.StaticText(panel, label="Not connected.")
         self.status.Wrap(self.FromDIP(480))
         root.Add(self.status, 0, wx.ALL | wx.EXPAND, 8)
-        self.close_button = wx.Button(panel, wx.ID_CANCEL, label="&Close")
+        self.close_button = wx.Button(panel, wx.ID_CANCEL, label="Close")
         root.Add(self.close_button, 0, wx.ALL | wx.ALIGN_RIGHT, 5)
         panel.SetSizer(root)
         panel.SetupScrolling(scroll_x=False)

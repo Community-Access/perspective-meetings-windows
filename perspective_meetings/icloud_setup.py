@@ -29,7 +29,7 @@ class ICloudSetupDialog(wx.Dialog):
         root.Add(self.instructions, 1, wx.EXPAND | wx.ALL, 10)
         actions = wx.BoxSizer(wx.HORIZONTAL)
         self.apple_button = wx.Button(self, label="Open &Apple Account in Browser")
-        self.close_button = wx.Button(self, wx.ID_CANCEL, label="&Close")
+        self.close_button = wx.Button(self, wx.ID_CANCEL, label="Close")
         actions.Add(self.apple_button, 0, wx.RIGHT, 8)
         actions.Add(self.close_button)
         root.Add(actions, 0, wx.ALIGN_RIGHT | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)

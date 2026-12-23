@@ -92,7 +92,7 @@ class GoogleAgendaDialog(wx.Dialog):
         root.Add(self.status, 0, wx.ALL | wx.EXPAND, 10)
         buttons = wx.BoxSizer(wx.HORIZONTAL)
         self.cancel_button = wx.Button(self, label="Cancel calendar listing")
-        self.close_button = wx.Button(self, wx.ID_CANCEL, label="&Close")
+        self.close_button = wx.Button(self, wx.ID_CANCEL, label="Close")
         buttons.Add(self.cancel_button, 0, wx.RIGHT, 8)
         buttons.Add(self.close_button)
         root.Add(buttons, 0, wx.ALL | wx.ALIGN_RIGHT, 8)

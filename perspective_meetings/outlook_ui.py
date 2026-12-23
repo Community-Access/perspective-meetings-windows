@@ -308,7 +308,7 @@ class OutlookDialog(wx.Dialog):
         root.Add(self.join_info, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self.status = wx.StaticText(self, label="No events loaded.")
         root.Add(self.status, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        self.close_button = wx.Button(self, wx.ID_CANCEL, label="&Close")
+        self.close_button = wx.Button(self, wx.ID_CANCEL, label="Close")
         root.Add(self.close_button, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
         self.SetSizerAndFit(root)
         self.SetMinSize(self.FromDIP((700, 700)))

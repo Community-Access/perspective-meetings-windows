@@ -35,6 +35,18 @@ original work and innovation made it possible. See the
 - Added folder-sync scenario regression tests and tests for apply-on-Enter
   choices.
 - Help > Test Screen Reader Speech.
+- Help > Check for Updates now works. It reads the Perspective Meetings
+  release list that QUILL signs and publishes (the
+  `quillville-release-feed/2` list for `perspectivemeetings`), says whether a
+  newer version is available, opens its release page, and can download the
+  installer or portable ZIP to Downloads and check it against the signed list.
+  It checks only when asked and installs nothing. Redirects are followed only
+  to the QUILL site and GitHub's release-asset storage.
+- A privacy statement (PRIVACY.md), third-party notices
+  (THIRD-PARTY-NOTICES.txt in the app folder, with every licence text in
+  `licenses`), the MIT licence beside the app, and the Perspective Meetings 2.0
+  announcement (ANNOUNCEMENT-2.0.md).
+- Continuous integration runs the whole test suite on every pull request.
 
 ### Changed
 
@@ -126,6 +138,16 @@ original work and innovation made it possible. See the
 - Folder sync: an unexpected error during a background check is reported as a
   failed check instead of silently stopping sync until restart.
 - Google write confirmation keeps references to its own Yes and No buttons.
+- Access keys: the developer-only Google and Outlook windows no longer reuse
+  an Alt+letter, and the access-key test now covers every window.
+- Going straight from a previewed choice to Close (Folder Sync's "When sync
+  finds conflicts", Sync Conflicts' group, the calendar and address book
+  choices) now keeps the previous value instead of applying the preview.
+- Help > User Guide no longer shows F1, which has always given help for the
+  focused control. The keyboard reference now lists Ctrl+Comma for
+  Preferences, and a test checks every chord it teaches.
+- Help > Privacy Policy and the About dialog opened a page that did not
+  exist; they now open the privacy statement on the QUILL website.
 
 ## Windows 2.0.0
 

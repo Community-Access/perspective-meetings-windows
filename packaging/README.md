@@ -11,7 +11,10 @@ installer and uninstaller. A signature does not establish release acceptance.
 The release owner must review dependencies, verify hashes and signatures, and
 perform clean-machine, upgrade and accessibility acceptance tests before
 publication. Never place signing credentials in source or artifacts.
-There is no configured trusted update feed or update installation.
+Builds read the family's signed release list (see
+`perspective_meetings/update_config.py`): Help > Check for Updates says whether
+a newer version is listed and can download and verify it. Nothing installs
+itself.
 
 ## Prerequisites and build
 

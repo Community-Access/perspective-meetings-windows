@@ -78,6 +78,25 @@ from your old portable folder into it. Keep the old folder until you have
 checked that everything is there; the `data` folder holds private links and is
 not encrypted.
 
+### Check for updates
+
+Choose **Help > Check for Updates**, then **Check now**. The app reads the
+Perspective Meetings release list on the QUILL website and tells you either
+that a newer version is available, with its release notes, or that you have
+the newest one. It checks only when you ask.
+
+When a newer version is available, **Open release page** shows it on GitHub,
+and **Download** saves the installer (or, for the portable edition, the new
+ZIP) in your Downloads folder. The list is signed, and the app checks that the
+file it downloaded is exactly the one the list describes before it says it is
+ready; then **Show in folder** takes you to it. Nothing installs itself: close
+Perspective Meetings and open the file when you are ready, as described in
+[Upgrade from an earlier version](#upgrade-from-an-earlier-version).
+
+Versions 2.0.0 and the first 2.1.0 download could not check for updates; their
+Check for Updates dialog says updates are not configured. Watch the project
+releases page or QuillVille for news of a new version.
+
 ### Run from source
 
 To run from source, you need a Windows computer, a checkout
@@ -207,9 +226,8 @@ when available. Use arrow keys to read, Tab to reach Close, and Escape to
 return to the previous control without saving or discarding your input.
 Help > User Guide opens a
 short in-app guide; Help > What's New summarizes the application. Help > Check
-for Updates opens a manual signed-metadata checker; this build has no
-production update feed or trust configuration, and the checker does not compare
-installed versions or download or install updates. Help > Open Project Releases
+for Updates tells you whether a newer version is available; see
+[Check for updates](#check-for-updates). Help > Open Project Releases
 Page asks to open the project's releases website instead. The detailed guide
 is this file. Native Windows file dialogs and message boxes are owned by
 the system, so app-specific F1 help is not guaranteed inside them.
@@ -654,7 +672,8 @@ you use every day, in this order:
 choice previews it; the first time, the app says to press Enter or Tab to
 apply it, or Escape to keep the current value. The choice applies when you
 press Enter, when you Tab or click away, or when you pick it from the open
-drop-down. Press Escape to restore the previous value. Nothing reloads while
+drop-down. Press Escape, or go straight to Close, to restore the previous
+value; the same is true of the choices in Folder Sync and Sync Conflicts. Nothing reloads while
 you are still arrowing.
 
 ### Read an event
@@ -737,11 +756,10 @@ Calendar backups can include complete links and passcodes. Time-zone
 conversion, monthly or indefinite recurrence and local-calendar invitations are
 not supported.
 
-Help > Privacy Policy and the About dialog offer the supplied
-[Privacy Policy link](https://jeffbishop.com/perspective-meetings/privacy-policy.html);
-the app asks before opening it in a browser. Availability of that page is not
-verified by the application. The supplied URL returned HTTP 404 when checked
-on 19 December 2026; publish the policy before relying on that link.
+The [privacy statement](PRIVACY.md) is installed with the app. Help > Privacy
+Policy and the About dialog open its
+[online copy](https://quillforall.org/docs/perspective-meetings/PRIVACY.html);
+the app asks before opening it in a browser.
 
 Connection credentials, synchronization journals and cached data from older
 builds are not removed or revoked by this change. Some older cached data,
@@ -1120,6 +1138,7 @@ available as preferences.
 | Enter or Ctrl+S in the event editor | Save the event |
 | Escape in the calendar's details | Close the details and return to the event |
 | Ctrl+Shift+P | Open command palette |
+| Ctrl+Comma | Open Preferences |
 | Ctrl+Alt+F2 | Get Help from Support |
 | F5 | Refresh the current view; also request meeting sync when active |
 | F6 | Read status |
@@ -1137,7 +1156,8 @@ available as preferences.
 | Ctrl+Alt+U | Ask to open the project's releases page in a browser |
 | Ctrl+Q | Exit |
 
-The releases-page command does not download, verify or install an update.
+F1 always gives help for the control you are on; Help > User Guide opens the
+short in-app guide.
 
 ## Privacy and troubleshooting
 

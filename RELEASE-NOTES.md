@@ -31,6 +31,10 @@ and the app acts when you press Enter, Space, F2 or a shortcut.
 - **Speech that does not steal focus.** Results are spoken and brailled
   through NVDA and JAWS, and sent to Narrator as notifications. Try **Help >
   Test Screen Reader Speech**.
+- **Hear about the next version.** **Help > Check for Updates** now tells you
+  when a newer Perspective Meetings is out, shows what changed, and can
+  download it for you and check it is the genuine file. It looks only when you
+  ask, and you choose when to install.
 
 ### Fixed in this release
 
@@ -53,6 +57,10 @@ and the app acts when you press Enter, Space, F2 or a shortcut.
   its control.
 - An unexpected error during a background sync check no longer stops sync
   until the app is restarted.
+- Going straight to Close after previewing a choice keeps what you had,
+  instead of quietly applying the preview.
+- Help > Privacy Policy opens a page that exists: the privacy statement, which
+  is also installed with the app.
 
 ### Good to know
 
@@ -66,7 +74,11 @@ and the app acts when you press Enter, Space, F2 or a shortcut.
 - Google and Outlook integrations remain hidden in this release.
 - Narrator support is new in this release. If you miss a message with any
   screen reader, press F6 to read the latest status.
-- The app does not install updates automatically.
+- The app does not install updates automatically. Copies of 2.0.0, and of
+  2.1.0 downloaded before this refresh, cannot check for updates at all; the
+  releases page and QuillVille are how they hear about new versions.
+- Perspective Meetings is open source under the MIT License. The components it
+  is built on keep their own licences, listed in THIRD-PARTY-NOTICES.txt.
 
 ### Get Perspective Meetings 2.1.0
 

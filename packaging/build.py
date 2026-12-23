@@ -207,6 +207,13 @@ def main():
     for package in ("urllib3", "urllib3_future"):
         if importlib.util.find_spec(package) is not None:
             command.extend(["--collect-submodules", package])
+    # niquests (caldav) installs urllib3-future, which replaces urllib3 for every
+    # requests user too (Outlook, updater). Its HTTP/2 and HTTP/3 stacks (jh2,
+    # qh3 with native code) and wassima's certificates must be bundled whole, or
+    # HTTPS fails in the frozen app with NotImplementedError "HTTP2Protocol".
+    for package in ("urllib3_future", "jh2", "qh3", "wassima"):
+        if importlib.util.find_spec(package) is not None:
+            command.extend(["--collect-all", package])
     for asset in asset_files:
         command.extend(["--add-data", f"{asset};perspective_meetings\\assets"])
     command.append(str(PACKAGING / "launcher.py"))

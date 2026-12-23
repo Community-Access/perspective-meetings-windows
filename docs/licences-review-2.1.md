@@ -46,9 +46,9 @@ System Access, PC-Talker and ZDSR client DLLs (proprietary, no grant), the
 
 | Licence | Distributions |
 |---|---|
-| MIT / MIT-0 / 0BSD / ISC | accessible_output2 0.17, anyio, attrs, beautifulsoup4, brotli, cffi (MIT-0), chardet 7.6.0 (0BSD), charset-normalizer, comtypes, dnspython (ISC), h11, h2, hpack, hyperframe, jaraco.\*, jh2, keyring, libloader, more-itertools, msal, msal-extensions, platform_utils, platformdirs, PyJWT, pytz, PyYAML, six, soupsieve, truststore, tzlocal, urllib3 2.8.0, urllib3-future, wassima |
-| BSD-2/3-Clause | colorama, httpcore2, httpx2, icalendar, idna, lxml, lxml_html_clean, MarkupSafe, olefile, pi-heif 1.4.0 (its own code; its DLLs are above), pyasn1, pyasn1_modules, pycparser, pywin32-ctypes, qh3 (**(guess)** its Rust `_hazmat.pyd` statically links crypto crates under their own permissive licences, which its LICENSE file does not list), websockets, zstandard |
-| Apache-2.0 | bcrypt, cryptography (or BSD-3), google-auth, niquests, packaging (or BSD-2), requests, tzdata, vobject, python-dateutil (or BSD-3), sniffio (or MIT) |
+| MIT / MIT-0 / 0BSD / ISC | accessible_output2 0.17, anyio, beautifulsoup4, brotli, cffi (MIT-0), chardet 7.6.0 (0BSD), charset-normalizer, comtypes, dnspython (ISC), h11, h2, hpack, hyperframe, jaraco.\*, jh2, keyring, libloader, more-itertools, msal, msal-extensions, platform_utils, platformdirs, PyJWT, pytz, PyYAML, six, soupsieve, truststore, tzlocal, urllib3 2.8.0, urllib3-future, wassima |
+| BSD-2/3-Clause | httpcore2, httpx2, icalendar, idna, lxml, lxml_html_clean, olefile, pi-heif 1.4.0 (its own code; its DLLs are above), pyasn1, pyasn1_modules, pycparser, pywin32-ctypes, qh3 (**(guess)** its Rust `_hazmat.pyd` statically links crypto crates under their own permissive licences, which its LICENSE file does not list), websockets, zstandard |
+| Apache-2.0 | bcrypt, cryptography (or BSD-3), google-auth, niquests, requests, tzdata, vobject, python-dateutil (or BSD-3), sniffio (or MIT) |
 | GPL-3.0-or-later OR Apache-2.0 | caldav, calendaring-config, icalendar-searcher. Taken under Apache-2.0 (the notice says so) |
 | PSF-2.0 | defusedxml, typing_extensions, pywin32 |
 | MIT-CMU | Pillow |
@@ -57,7 +57,8 @@ System Access, PC-Talker and ZDSR client DLLs (proprietary, no grant), the
 
 The licence folders for code that does not ship (the Google Cloud packages and
 protobuf, which share the `google` namespace with google-auth; altgraph and
-pyinstaller-hooks-contrib, which are build tools; tomli) are no longer
+pyinstaller-hooks-contrib, which are build tools; tomli, attrs, colorama,
+MarkupSafe and packaging, which nothing in the bundle imports) are no longer
 collected.
 
 ## Decisions and how they were carried out

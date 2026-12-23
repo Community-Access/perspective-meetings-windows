@@ -25,11 +25,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/Community-Access/perspective-meetings-windows/blob/main/"
 DOCUMENTS = (
-    "ACCESSIBILITY.md", "ANNOUNCEMENT.md", "CHANGELOG.md", "CONTRIBUTING.md",
-    "KEYBOARD-REFERENCE.md", "README.md", "RELEASE-NOTES.md", "USER-GUIDE.md",
-    "WHATS-NEW.md", "docs/behavior.md", "docs/testing.md", "docs/transfer.md",
-    "packaging/README.md",
+    "ACCESSIBILITY.md", "ANNOUNCEMENT.md", "ANNOUNCEMENT-2.0.md", "CHANGELOG.md",
+    "CONTRIBUTING.md", "KEYBOARD-REFERENCE.md", "PRIVACY.md", "README.md",
+    "RELEASE-NOTES.md", "THIRD-PARTY-NOTICES.md", "USER-GUIDE.md", "WHATS-NEW.md",
+    "docs/behavior.md", "docs/testing.md", "docs/transfer.md", "packaging/README.md",
 )
+NOTICES = "THIRD-PARTY-NOTICES.md"
+APPLICATION = Path("dist") / "Perspective Meetings"
 BEFORE_BODY = ('<a class="skip-link" href="#main-content">Skip to main content</a>\n'
                '<main id="main-content" tabindex="-1">\n')
 AFTER_BODY = "</main>\n"
@@ -83,8 +85,10 @@ def title_of(markdown: str, fallback: str) -> str:
     return match.group(1).strip() if match else fallback
 
 
-def render(pandoc: str, source: str, destination: Path, work: Path) -> None:
-    text = (ROOT / source).read_text(encoding="utf-8")
+def render(pandoc: str, source: str, destination: Path, work: Path,
+           path: Path | None = None) -> None:
+    path = path or ROOT / source
+    text = path.read_text(encoding="utf-8")
     title = title_of(text, Path(source).stem)
     folder = str(Path(source).parent.as_posix())
     folder = "" if folder == "." else folder
@@ -102,7 +106,7 @@ def render(pandoc: str, source: str, destination: Path, work: Path) -> None:
             encoding="utf-8")
         output = destination / Path(source).with_suffix(extension)
         output.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run([pandoc, str(ROOT / source), "-f", "gfm", *extra,
+        subprocess.run([pandoc, str(path), "-f", "gfm", *extra,
                         "--metadata", "lang=en", "--lua-filter", str(filter_path),
                         "-o", str(output)], check=True)
 
@@ -117,13 +121,27 @@ def documentation_zip(output: Path, version: str, pandoc: str) -> Path:
         (work / "after.html").write_text(AFTER_BODY, encoding="utf-8")
         (work / "style.html").write_text(STYLE, encoding="utf-8")
         rendered = work / "rendered"
+        notices = third_party_notices(output, work)
         for source in DOCUMENTS:
-            render(pandoc, source, rendered, work)
+            render(pandoc, source, rendered, work, notices if source == NOTICES else None)
         with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as zf:
             for item in sorted(rendered.rglob("*")):
                 if item.is_file():
                     zf.write(item, item.relative_to(rendered).as_posix())
     return archive
+
+
+def third_party_notices(output: Path, work: Path) -> Path:
+    """The notices for exactly what this build ships, regenerated from it."""
+    import sys
+
+    application = output / APPLICATION
+    if not (application / "licenses").is_dir():
+        raise FileNotFoundError(f"Build licences missing: {application / 'licenses'}")
+    sys.path.insert(0, str(ROOT / "packaging"))
+    from third_party_notices import write_markdown_notices
+
+    return write_markdown_notices(application, application / "licenses", work / NOTICES)
 
 
 def checksums(output: Path, version: str) -> Path:

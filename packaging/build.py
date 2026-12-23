@@ -38,11 +38,22 @@ def add_speech_license_notes(destination):
 
 def copy_documentation(application):
     for filename in ("USER-GUIDE.md", "WHATS-NEW.md", "RELEASE-NOTES.md", "CHANGELOG.md",
-                     "KEYBOARD-REFERENCE.md"):
+                     "KEYBOARD-REFERENCE.md", "PRIVACY.md"):
         shutil.copy2(DOCUMENTATION / filename, application / filename)
+    # Perspective Meetings is MIT: the licence text sits beside the app as well as
+    # in licenses\, and THIRD-PARTY-NOTICES.txt says what else ships and under what.
+    shutil.copy2(WINDOWS / "LICENSE", application / "LICENSE.txt")
     (application / "packaging").mkdir()
     shutil.copy2(DOCUMENTATION / "packaging" / "README.md",
                  application / "packaging" / "README.md")
+
+
+def _installed(name):
+    try:
+        importlib.metadata.distribution(name)
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    return True
 
 
 def require_licenses(destination, analysis_path):
@@ -62,6 +73,9 @@ def require_licenses(destination, analysis_path):
     distribution_map = importlib.metadata.packages_distributions()
     packages = {"wxPython", "numpy", "PyInstaller", "altgraph", "pyinstaller-hooks-contrib",
                 *SPEECH_DISTRIBUTIONS}
+    # Shipped by PyInstaller's setuptools runtime hook without appearing under its
+    # own name in the analysis, so its licence was missed in 2.1.0's first build.
+    packages.update(name for name in ("tomli",) if _installed(name))
     packages.update(
         name for module in module_names for name in distribution_map.get(module, [])
     )
@@ -155,6 +169,8 @@ def main():
            ("caldav", "icalendar", "recurring_ical_events", "vobject", "niquests")):
         parser.error("caldav, icalendar, recurring-ical-events, vobject and niquests "
                      "are required to package iCloud support.")
+    if importlib.util.find_spec("cryptography") is None:
+        parser.error("cryptography is required to verify signed update lists.")
     if any(importlib.util.find_spec(name) is None for name in SPEECH_MODULES):
         parser.error("prismatoid, accessible_output2 (with libloader and platform-utils) and "
                      "comtypes are required to package screen-reader speech.")
@@ -203,6 +219,10 @@ def main():
         "--collect-submodules", "libloader", "--collect-submodules", "platform_utils",
         # comtypes, including the UIAutomationCore wrappers in comtypes.gen.
         "--collect-submodules", "comtypes",
+        # The update checker verifies the signed release list with Ed25519; it is
+        # imported lazily, so name it rather than trust the analysis to find it.
+        "--hidden-import", "cryptography.hazmat.primitives.asymmetric.ed25519",
+        "--hidden-import", "perspective_meetings.update_config",
     ]
     for package in ("urllib3", "urllib3_future"):
         if importlib.util.find_spec(package) is not None:
@@ -224,6 +244,11 @@ def main():
         shutil.copy2(asset, application / "assets" / asset.name)
     require_licenses(application / "licenses", output / "work" / NAME / "Analysis-00.toc")
     add_speech_license_notes(application / "licenses")
+    # Imported here: tests load this file with run_path, which does not put
+    # packaging\ on sys.path.
+    sys.path.insert(0, str(PACKAGING))
+    from third_party_notices import write_third_party_notices
+    write_third_party_notices(application, application / "licenses")
     copy_documentation(application)
 
     sign_env = os.environ.copy()

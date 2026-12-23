@@ -1076,6 +1076,7 @@ class MainFrame(wx.Frame):
         self._announced_location: tuple[str, str] | None = None
         self.commands: list[Command] = []
         self.menu_items: list[tuple[wx.MenuItem, Command]] = []
+        self.accelerators: list[tuple[int, str]] = []
         panel = wx.Panel(self)
         self.meetings_panel = panel
         self.current_view = "meetings"
@@ -1206,6 +1207,11 @@ class MainFrame(wx.Frame):
                 return
         event.Skip()
 
+    def add_accelerator(self, item: wx.MenuItem, entry: wx.AcceleratorEntry) -> None:
+        """Bind *entry* to *item*, and remember it (tests/test_keyboard_reference.py)."""
+        item.AddExtraAccel(entry)
+        self.accelerators.append((item.GetId(), entry.ToString()))
+
     def register(self, menu: wx.Menu, title: str, label: str, handler,
                  shortcut: str = "", aliases: str = "", reason=lambda: "",
                  checked=None) -> wx.MenuItem:
@@ -1215,7 +1221,7 @@ class MainFrame(wx.Frame):
                            kind=wx.ITEM_CHECK if checked is not None else wx.ITEM_NORMAL)
         entry = parse_menu_accelerator(shortcut)
         if entry is not None:
-            item.AddExtraAccel(entry)
+            self.add_accelerator(item, entry)
         self.menu_items.append((item, command))
         self.Bind(wx.EVT_MENU, lambda _e, c=command: self.execute(c), item)
 
@@ -1233,7 +1239,8 @@ class MainFrame(wx.Frame):
         self.register(file, "New Meeting", "&New Meeting", self.new_meeting, "Ctrl+N", "add")
         new_folder = self.register(file, "New Folder", "New &Folder", self.new_folder,
                                    "Ctrl+Shift+E", "add")
-        new_folder.AddExtraAccel(wx.AcceleratorEntry(wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("N")))
+        self.add_accelerator(new_folder,
+                             wx.AcceleratorEntry(wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("N")))
         self.register(file, "Import Meetings", "&Import Meetings", self.import_meetings,
                       aliases="transfer json")
         self.register(file, "Export Meetings", "&Export Meetings", self.export_meetings,

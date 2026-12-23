@@ -4,8 +4,8 @@ A chord the reference teaches must be bound, and bound to the command it names:
 following the guide should never do nothing, or worse, something else.
 
 * **Everywhere** rows are checked against the main window's real menu
-  accelerators, read from a constructed MainFrame (every AddExtraAccel call is
-  recorded, so second chords such as Ctrl+Shift+N count). The reverse holds too:
+  accelerators, read from a constructed MainFrame (MainFrame.add_accelerator
+  records every chord it binds, so second chords such as Ctrl+Shift+N count). The reverse holds too:
   every main-window command with a chord appears in the reference.
 * **Calendar** navigation rows are checked against the calendar's accelerator
   table in calendar_ui.py.
@@ -136,22 +136,11 @@ def bound():
     from perspective_meetings.app import MainFrame
     from perspective_meetings.library import Library
 
-    original = wx.MenuItem.AddExtraAccel
-    seen = []
-
-    def record(item, entry):
-        seen.append((item.GetId(), entry.ToString()))
-        return original(item, entry)
-
-    wx.MenuItem.AddExtraAccel = record
-    try:
-        frame = MainFrame(Library(":memory:"))
-    finally:
-        wx.MenuItem.AddExtraAccel = original
+    frame = MainFrame(Library(":memory:"))
     try:
         titles = {item.GetId(): command.title for item, command in frame.menu_items}
         result = {}
-        for item_id, chord in seen:
+        for item_id, chord in frame.accelerators:
             result.setdefault(titles[item_id], set()).add(normal(chord))
         for item, command in frame.menu_items:
             if command.shortcut:

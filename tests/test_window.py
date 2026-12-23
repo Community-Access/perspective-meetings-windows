@@ -861,13 +861,15 @@ def test_schedule_command_availability_is_shared_with_palette_and_menu(frame):
 def test_update_check_is_separate_and_lazily_invokes_updater_api(frame, monkeypatch):
     module = ModuleType("perspective_meetings.updater_ui")
     calls = []
-    module.open_update_check = calls.append
+    module.open_update_check = lambda parent, checker: calls.append((parent, checker))
     monkeypatch.setitem(sys.modules, module.__name__, module)
     command = next(command for command in frame.commands
                    if command.title == "Check for Updates")
     assert command in [item for _, item in frame.menu_items]
     frame.execute(command)
-    assert calls == [frame]
+    assert [parent for parent, _ in calls] == [frame]
+    # The shipped checker is configured: it is not the "not configured" one.
+    calls[0][1].check_configuration()
 
 
 def test_ics_export_command_is_registered_and_passes_active_meeting(frame, monkeypatch):

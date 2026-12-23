@@ -3268,3 +3268,65 @@ def test_save_photo_never_silently_replaces_a_file_when_adding_the_extension(
         assert dialog.status.GetValue() == "Photo not saved."
     finally:
         dialog.Destroy()
+
+
+# ------------------------------------- 2.1.0 review: the card's own default entry
+@dataclass(frozen=True)
+class PrefField(Field):
+    preferred: bool = False
+
+
+PREF_ADA = Contact("Ada Lovelace", "u/ada", '"1"', (
+    PrefField(10, "Display name", "", "Ada Lovelace"),
+    PrefField(20, "Email", "work", "ada@example.org"),
+    PrefField(30, "Email", "home", "ada@home.example", preferred=True),
+    PrefField(40, "Phone", "mobile", "+1 555 0100"),
+))
+
+
+def test_editor_names_the_cards_preferred_entry_and_can_make_the_first_default(app):
+    backend = FakeBackend()
+    backend.contacts["u/ada"] = PREF_ADA
+    dialog, _ = make(backend)
+    try:
+        dialog.Show()
+        dialog.contact_list.Select(0)
+        dialog.on_load(None)
+        assert dialog.contact is PREF_ADA
+        dialog.enter_edit()
+        spoken = []
+        dialog.editor._announce = lambda text, delay_ms=0: spoken.append(text)
+        editor = dialog.editor
+        work, home = editor.rows["Email"]
+        # iCloud marks the second email as the default; the editor must not claim the first.
+        assert work.captions["value"].GetLabel() == "Work email 1 of 2:"
+        assert home.captions["value"].GetLabel() == "Home email 2 of 2, default:"
+        menu = editor.label_menu(work)
+        try:
+            assert _menu_items(menu)["Make default\tAlt+Shift+Home"].IsEnabled()
+        finally:
+            menu.Destroy()
+        editor.make_default(work)
+        assert spoken[-1] == "Now the default email."
+        assert work.captions["value"].GetLabel() == "Work email 1 of 2, default:"
+        assert home.captions["value"].GetLabel() == "Home email 2 of 2:"
+        assert dialog.order == {"Email": [20, 30]} and dialog.save_button.IsEnabled()
+        editor.make_default(work)
+        assert spoken[-1] == "Already the default email."
+    finally:
+        dialog.Destroy()
+
+
+def test_contact_name_with_ampersand_is_shown_literally(app):
+    backend = FakeBackend()
+    smith = Contact("Smith & Jones", "u/ada", '"1"', ADA.fields)
+    backend.contacts["u/ada"] = smith
+    dialog, _ = make(backend)
+    try:
+        dialog.contact_list.Select(0)
+        dialog.on_load(None)
+        assert dialog.contact_identity.GetLabel().replace("&&", "&") == "Smith & Jones"
+        assert dialog.contact_identity.GetLabelText() == "Smith & Jones"
+        assert dialog.loaded_text.GetLabelText() == "Open contact: Smith & Jones"
+    finally:
+        dialog.Destroy()

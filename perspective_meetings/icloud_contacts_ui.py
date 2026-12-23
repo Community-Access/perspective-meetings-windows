@@ -1726,8 +1726,14 @@ class _ContactsView:
                 item = f"{number}. {_title(label)}: {shown}" if label else f"{number}. {shown}"
                 items.append(f"{item} ({', '.join(notes)})" if notes else item)
             lines.append(f"New {noun} order: {'; '.join(items)}.")
-            if kind in PREF_KINDS and wanted and before and wanted[0] != before[0]:
-                old = _one_line(entries.get(before[0], ("", ""))[1]) or "(empty)"
+            marked = [field.index if kind != "Address" else field.index // 10 * 10
+                      for field in self.contact.fields
+                      if getattr(field, "preferred", False) and _kind(field) in (
+                          ADDRESS_KINDS if kind == "Address" else {kind.casefold()})]
+            marked = [ref for ref in dict.fromkeys(marked) if ref in before]
+            old_default = marked[0] if len(marked) == 1 else (before[0] if before else None)
+            if kind in PREF_KINDS and wanted and before and wanted[0] != old_default:
+                old = _one_line(entries.get(old_default, ("", ""))[1]) or "(empty)"
                 new = _one_line(entries.get(wanted[0], ("", ""))[1]) or "(empty)"
                 lines.append(f"Default {noun} changes from {old} to {new}.")
         return lines
@@ -2683,8 +2689,8 @@ class _ContactsView:
             self._render_details()
             self._show_mode()  # _clear_contact hid "Edit contact" while nothing was open
         editable = sum(1 for field in contact.fields if is_editable(field))
-        self.loaded_text.SetLabel(f"Open contact: {contact.name}")
-        self.contact_identity.SetLabel(contact.name or "Unnamed contact")
+        self.loaded_text.SetLabelText(f"Open contact: {contact.name}")
+        self.contact_identity.SetLabelText(contact.name or "Unnamed contact")
         extra = ""
         if self.picker:
             emails = [field for field in contact.fields

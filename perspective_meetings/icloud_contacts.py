@@ -1143,7 +1143,12 @@ def _order_plan(order, parsed, by_id, additions, removed_blocks):
         if len(wanted) != len(expected) or set(wanted) != set(expected):
             raise ContactsError(_RELOAD)
         plan[kind] = wanted
-        if name not in _PREF_NAMES or not wanted or wanted[0] == expected[0]:
+        if name not in _PREF_NAMES or not wanted:
+            continue
+        # The default only changes when the new first entry is not already the
+        # card's sole TYPE=pref entry (with none marked, the first entry was it).
+        marked = [index for index in existing if _has_pref(parsed[index])]
+        if marked == [wanted[0]] or (not marked and wanted[0] == expected[0]):
             continue
         if any(item.name.upper() == name and index not in existing
                and index not in removed_blocks and _has_pref(item)
@@ -1155,6 +1160,11 @@ def _order_plan(order, parsed, by_id, additions, removed_blocks):
         if isinstance(wanted[0], tuple):
             pref_additions.add(wanted[0][1])
     return plan, pref_blocks, pref_additions
+
+
+# Grouped lines that belong to one entry and move with it when it is reordered:
+# its custom label and Apple's address-format companion.
+_ENTRY_COMPANIONS = frozenset({"X-ABLABEL", "X-ABADR"})
 
 
 def _place_order(plan, parsed, labels, blocks, removed_blocks, added_texts, added_positions):
@@ -1173,7 +1183,7 @@ def _place_order(plan, parsed, labels, blocks, removed_blocks, added_texts, adde
             following = index + 1
             while (group and following in parsed and following not in removed_blocks
                    and (parsed[following].group or "").lower() == group
-                   and parsed[following].name.upper() == "X-ABLABEL"):
+                   and parsed[following].name.upper() in _ENTRY_COMPANIONS):
                 members.append(following)
                 following += 1
             units[index] = members
@@ -1187,9 +1197,13 @@ def _place_order(plan, parsed, labels, blocks, removed_blocks, added_texts, adde
             if slot != ("block", ref):
                 group = (parsed[ref].group or "").lower()
                 if group:
-                    members = [i for i, x in parsed.items() if (x.group or "").lower() == group]
+                    # The group may hold only the entry, one label and Apple's
+                    # companion lines (X-ABADR on addresses); anything else is shared.
+                    others = [i for i, x in parsed.items()
+                              if (x.group or "").lower() == group and i != ref
+                              and x.name.upper() not in _ENTRY_COMPANIONS]
                     group_labels = labels.get(group, [])
-                    if len(group_labels) > 1 or len(members) != 1 + len(group_labels):
+                    if len(group_labels) > 1 or others:
                         raise ContactsError("This entry has shared or unsupported grouped data; "
                                             "use Apple Contacts.")
             placed[slot] = "".join(blocks[i] for i in units[ref])

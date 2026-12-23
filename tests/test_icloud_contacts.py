@@ -1226,3 +1226,51 @@ def test_read_only_properties_are_described_and_bookkeeping_is_marked_technical(
                  "X-ABLABEL"):
         assert described[name][1], name
     assert described["X-PRIVATE-CUSTOM"] == ("kept", False)
+
+
+# ------------------------------------------- 2.1.0 review: Apple companions and pref
+APPLE_ADDRESS_CARD = (
+    b"BEGIN:VCARD\r\nVERSION:3.0\r\nN:Doe;Jane;;;\r\nFN:Jane Doe\r\n"
+    b"item1.ADR;type=HOME;type=pref:;;1 Main St;Town;CA;95014;USA\r\nitem1.X-ABADR:us\r\n"
+    b"item2.ADR;type=WORK:;;2 Work St;City;CA;95014;USA\r\nitem2.X-ABADR:us\r\n"
+    b"item3.EMAIL;type=INTERNET:a@x.test\r\nitem4.EMAIL;type=INTERNET;type=pref:b@x.test\r\n"
+    b"END:VCARD\r\n"
+)
+
+
+def test_reorder_apple_addresses_moves_their_x_abadr_line_with_them():
+    # Apple writes every address with an item<n>.X-ABADR companion; reordering
+    # such addresses used to fail as "shared or unsupported grouped data".
+    c, contact, _, _ = _order_contact(Response(204), raw=APPLE_ADDRESS_CARD)
+    blocks = sorted({f.index // 10 * 10 for f in contact.fields if f.kind.startswith("Address")})
+    contacts.save_contact(c, contact, order={"Address": blocks[::-1]},
+                          confirm_entry_changes=True)
+    data = _put(c)
+    work = data.index(b"item2.ADR")
+    home = data.index(b"item1.ADR")
+    assert work < home
+    assert data.index(b"item2.X-ABADR:us") == data.index(b"\r\n", work) + 2
+    assert data.index(b"item1.X-ABADR:us") == data.index(b"\r\n", home) + 2
+    assert b"item2.ADR;TYPE=WORK,pref:" in data and b"item1.ADR;TYPE=HOME:" in data
+
+
+def test_make_first_entry_default_moves_pref_from_a_later_entry():
+    # TYPE=pref sits on the second email; keeping the order but asking for the
+    # first to be the default must move pref (it used to be skipped).
+    c, contact, emails, _ = _order_contact(Response(204), raw=APPLE_ADDRESS_CARD)
+    a, b = emails["a@x.test"].index, emails["b@x.test"].index
+    assert emails["b@x.test"].preferred and not emails["a@x.test"].preferred
+    contacts.save_contact(c, contact, order={"Email": [a, b]}, confirm_entry_changes=True)
+    data = _put(c)
+    assert b"item3.EMAIL;TYPE=INTERNET,pref:a@x.test\r\n" in data
+    assert b"item4.EMAIL;TYPE=INTERNET:b@x.test\r\n" in data
+
+
+def test_order_ending_with_the_current_pref_entry_first_changes_nothing():
+    c, contact, emails, _ = _order_contact(Response(204), raw=APPLE_ADDRESS_CARD)
+    a, b = emails["a@x.test"].index, emails["b@x.test"].index
+    contacts.save_contact(c, contact, order={"Email": [b, a]}, confirm_entry_changes=True)
+    data = _put(c)
+    assert b"item4.EMAIL;type=INTERNET;type=pref:b@x.test\r\n" in data
+    assert b"item3.EMAIL;type=INTERNET:a@x.test\r\n" in data
+    assert data.index(b"b@x.test") < data.index(b"a@x.test")

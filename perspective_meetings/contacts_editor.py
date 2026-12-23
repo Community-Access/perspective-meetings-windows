@@ -101,6 +101,8 @@ class _Row:
         self.index = index          # first field index of an existing entry; None = new
         self.original = dict(values)
         self.fields = fields        # component -> backend field (existing entries)
+        # The card marks this entry as the default (TYPE=pref on iCloud).
+        self.preferred = any(getattr(field, "preferred", False) for field in fields.values())
         self.controls: dict[str, wx.TextCtrl] = {}
         self.captions: dict[str, wx.StaticText] = {}
         self.label_button: wx.Button | None = None
@@ -160,6 +162,9 @@ class ContactEditor(wx.Panel):
                                      if str(item.kind).casefold() not in multi_kinds]
             self.rows, self.removed, self.boxes, self.box_sizers = {}, [], {}, {}
             self.add_buttons = {}
+            # Kinds whose first entry was explicitly made the default; a staged
+            # order also makes the first entry the default when saved.
+            self._default_requested = set(order or {})
             editable = [field for field in contact.fields if getattr(field, "index", None) is not None]
             removed_blocks = {index // 10 for index in removals}
             for title, kinds in SINGLE_SECTIONS:
@@ -311,15 +316,32 @@ class ContactEditor(wx.Panel):
         self.rows[row.kind].append(row)
 
     # --------------------------------------------------------------- naming
+    def _default_row(self, kind: str) -> _Row | None:
+        """The entry that is (or, once saved, will be) the default of ``kind``.
+
+        Saving a new order makes the first entry the default. Until then the
+        card's own TYPE=pref entry is the default, which on iCloud need not be
+        the first; with no single marked entry, the first is.
+        """
+        rows = self.rows.get(kind, [])
+        if not rows or kind not in PREF_KINDS:
+            return None
+        refs = [row.index for row in rows]
+        existing = [ref for ref in refs if ref is not None]
+        natural = existing == sorted(existing) and refs == existing + [None] * (len(refs) - len(existing))
+        if kind in getattr(self, "_default_requested", set()) or not natural:
+            return rows[0]
+        marked = [row for row in rows if row.preferred]
+        return marked[0] if len(marked) == 1 else rows[0]
+
     def _renumber(self, kind: str) -> None:
         rows = self.rows.get(kind, [])
+        default_row = self._default_row(kind)
         for number, row in enumerate(rows, start=1):
             label = _display_label(row.label)
             base = f"{label} {row.noun}" if label else row.noun.capitalize()
             position = f"{number} of {len(rows)}" if len(rows) > 1 else ""
-            # The first of several entries is the default (TYPE=pref on iCloud).
-            default = (", default" if kind in PREF_KINDS and number == 1 and len(rows) > 1
-                       else "")
+            default = ", default" if row is default_row and len(rows) > 1 else ""
             name = f"{base} {position}".strip() + default
             for key, caption in row.captions.items():
                 part = "" if key == "value" else f", {ADDRESS_CAPTIONS[key]}"
@@ -433,7 +455,8 @@ class ContactEditor(wx.Panel):
             ("Move up\tAlt+Shift+Up", lambda _e: self.move_up(row, delay), position > 0),
             ("Move down\tAlt+Shift+Down", lambda _e: self.move_down(row, delay),
              position < len(rows) - 1),
-            (f"{top}\tAlt+Shift+Home", lambda _e: self.make_default(row, delay), position > 0),
+            (f"{top}\tAlt+Shift+Home", lambda _e: self.make_default(row, delay),
+             position > 0 or self._default_row(row.kind) not in (None, row)),
         ):
             item = menu.Append(wx.ID_ANY, text)
             item.Enable(enabled and unlocked)
@@ -464,6 +487,13 @@ class ContactEditor(wx.Panel):
         """Move ``row`` to the top ("Make default" for PREF_KINDS, else "Move to top")."""
         rows = self.rows.get(row.kind, [])
         if rows and rows[0] is row and not getattr(self, "_locked", False):
+            if row.kind in PREF_KINDS and self._default_row(row.kind) is not row:
+                # First, but the card marks another entry as the default: say so on save.
+                self._default_requested.add(row.kind)
+                self._renumber(row.kind)
+                self._on_change()
+                self._announce(f"Now the default {row.noun}.", delay_ms=delay_ms)
+                return
             message = (f"Already the default {row.noun}." if row.kind in PREF_KINDS
                        else "Already at the top.")
             self._announce(message, delay_ms=delay_ms)
@@ -638,7 +668,8 @@ class ContactEditor(wx.Panel):
                     for row in rows]
             refs = [ref for ref in refs if ref is not None]
             existing = sorted(ref for ref in refs if not isinstance(ref, tuple))
-            if refs != existing + [ref for ref in refs if isinstance(ref, tuple)]:
+            if (refs != existing + [ref for ref in refs if isinstance(ref, tuple)]
+                    or (kind in getattr(self, "_default_requested", set()) and refs)):
                 order[kind] = refs
         for rows in self.rows.values():
             for row in rows:

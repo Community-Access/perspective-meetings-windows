@@ -1,4 +1,35 @@
-# Perspective Meetings for Windows 2.0.0
+# Perspective Meetings for Windows release notes
+
+## Perspective Meetings for Windows 2.1.0
+
+Perspective Meetings 2.1.0 makes it faster to turn an invitation into a meeting
+and easier to work with iCloud from Windows.
+
+Paste a complete Zoom or Microsoft Teams invitation and review the extracted
+title, meeting links and a single occurrence before applying anything.
+Standalone meeting links remain supported, and returning to the app can offer
+to paste a link or open a full invitation preview from the clipboard.
+
+The iCloud experience adds contact creation, confirmed deletion and photo
+changes, additional editable contact fields, supported all-day events, and
+expanded event editing in the combined agenda. Optional iCloud calendar drafts
+can be opened after a meeting is saved when a verified iCloud session is
+already available.
+
+Meeting-folder sync is included for Windows users who choose to connect a
+shared local or cloud-synchronized folder. Setup includes a preview and
+confirmation, and Preferences provides status, periodic checks, pause,
+disconnect and manual Sync Now actions. The Preview button displays only files
+currently visible to the app and does not prove provider completeness.
+Review conflicts is enabled only when unresolved conflict groups exist.
+
+When browsing iCloud Contacts, use field-type tabs and repeated-entry cards for
+name, organization, email, phone, address, URL, date, related-name and note
+fields. Standard and custom iPhone labels are supported. Choose **Export
+selected contact** to save a standard vCard (.vcf) file for email sharing or
+import into Outlook or another contact application.
+
+## Windows 2.0.0 reference
 
 **A little less searching. A lot more getting together.**
 
@@ -90,13 +121,11 @@ prepare an email to support@community-access.org. Your email program opens
 the message for you to review and send. Use webmail? You can copy the
 message instead. The app does not send it for you.
 
-There is a separate **Report a Problem** command if you prefer to open a
-public GitHub issue.
 
 ## Get Perspective Meetings
 
-Choose the [Windows installer](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.0.0/Perspective-Meetings-2.0.0-setup.exe)
-or the [portable ZIP](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.0.0/Perspective-Meetings-2.0.0-portable.zip).
+Choose the [Windows installer](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.1.0/Perspective-Meetings-2.1.0-setup.exe)
+or the [portable ZIP](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.1.0/Perspective-Meetings-2.1.0-portable.zip).
 The installer and the app inside the portable ZIP are digitally signed.
 The portable edition keeps its data beside the app in a writable folder.
 

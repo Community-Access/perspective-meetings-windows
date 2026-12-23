@@ -90,3 +90,21 @@ def test_long_message_clipboard_failure_does_not_open_partial_draft(dialog, monk
 
     assert "Could not copy" in messages[-1]
     assert dialog.message.GetValue() == "x" * 3000
+
+
+def test_preview_is_exact_and_redacts_private_text(dialog):
+    dialog.summary.SetValue("Meeting problem")
+    dialog.message.SetValue(
+        "password=hunter2 https://example.org/room?pwd=private "
+        r"C:\Users\private-user\meeting.json"
+    )
+
+    subject, body = dialog._content()
+    preview = dialog.preview.GetValue()
+    assert subject == "[Perspective Meetings for Windows 2.1.0] Meeting problem"
+    assert "[SECRET]" in body
+    assert "[MEETING-LINK]" in body
+    assert "[PATH]" in body
+    assert "hunter2" not in preview
+    assert "pwd=private" not in preview
+    assert "private-user" not in preview

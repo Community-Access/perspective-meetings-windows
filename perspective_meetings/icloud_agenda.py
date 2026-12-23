@@ -4,6 +4,7 @@ Only detached data crosses the worker/UI boundary; CalDAV objects never do.
 """
 
 from datetime import date, datetime
+from urllib.parse import unquote
 
 from . import icloud_calendar as cloud
 from .calendar_sources import AgendaItem, CalendarSourceError
@@ -213,26 +214,122 @@ def _find(calendars, raw):
     raise cloud.ICloudConflict("The event no longer exists. Refresh and review it again.")
 
 
-def prepare(data_dir, raw, session=None):
+def attendee_entries(attendees):
+    """Parse an iCalendar ATTENDEE value into ``[(name, email)]`` and a partial flag.
+
+    The flag is true when a CN parameter or an address could not be read; such
+    entries keep whatever part was readable (possibly two empty strings).
+    """
+    entries, partial = [], False
+    if attendees is None:
+        return entries, partial
+    for attendee in attendees if isinstance(attendees, list) else [attendees]:
+        cn = attendee.params.get("CN")
+        name = cn if isinstance(cn, str) and cn else ""
+        if cn is not None and not name:
+            partial = True
+        address = str(attendee)
+        email = unquote(address[7:]) if address[:7].casefold() == "mailto:" and address[7:] else ""
+        if not email:
+            partial = True
+        entries.append((name, email))
+    return entries, partial
+
+
+MAX_DETAIL_ATTENDEES = 50
+
+
+def event_details(data):
+    """Return detached, display-only details for one iCalendar VEVENT resource."""
+    from icalendar import Calendar
+
+    components = Calendar.from_ical(data).walk("VEVENT")
+    if len(components) != 1:
+        raise CalendarSourceError("Unsupported iCloud event.")
+    component = components[0]
+
+    def text(prop):
+        value = component.get(prop)
+        return "" if value is None or isinstance(value, list) else str(value)
+
+    zone = ""
+    start = component.get("dtstart")
+    if start is not None and not isinstance(start, list):
+        zone = str(start.params.get("TZID", ""))
+    entries, _ = attendee_entries(component.get("attendee"))
+    organizer = component.get("organizer")
+    organizer_name = ""
+    if organizer is not None and not isinstance(organizer, list):
+        organizer_name, organizer_email = attendee_entries(organizer)[0][0]
+        organizer_name = organizer_name or organizer_email
+    repeat = ""
+    rule = component.get("rrule")
+    if rule is not None:
+        try:
+            frequency = str(rule.get("FREQ", [""])[0]).capitalize()
+            interval = int(rule.get("INTERVAL", [1])[0])
+            count = rule.get("COUNT")
+            repeat = frequency or "Custom"
+            if interval > 1:
+                repeat += f", every {interval}"
+            if count:
+                repeat += f", {int(count[0])} occurrences"
+        except (AttributeError, TypeError, ValueError, IndexError):
+            repeat = "Custom"
+    reminder = cloud._reminder_value(component)
+    reminder_text = dict(cloud.REMINDER_OPTIONS).get(reminder, "Custom" if reminder else "")
+    return {
+        "location": text("location"),
+        "description": text("description"),
+        "url": text("url"),
+        "zone": zone,
+        "organizer": organizer_name,
+        "attendees": entries[:MAX_DETAIL_ATTENDEES],
+        "attendee_count": len(entries),
+        "repeat": repeat,
+        "reminder": reminder_text,
+    }
+
+
+def details(data_dir, raw, session=None):
+    """Read-only extra details for an agenda event; never changes the event."""
     client, _, calendars = _connect(data_dir, session) if session else _connect(data_dir)
     try:
-        return cloud.load_event(_find(calendars, raw))
+        event = _find(calendars, raw)
+        if not getattr(event, "data", None):
+            event.load(multiget_fallback=False)
+        return event_details(event.data)
     finally:
         client.close()
 
 
-def change(data_dir, raw, snapshot, *, title=None, delete=False, session=None):
+def prepare(data_dir, raw, session=None):
+    client, _, calendars = _connect(data_dir, session) if session else _connect(data_dir)
+    try:
+        return cloud.load_event(_find(calendars, raw), allow_all_day=True)
+    finally:
+        client.close()
+
+
+def change(data_dir, raw, snapshot, *, title=None, fields=None, schedule=None, delete=False, session=None):
     client, _, calendars = _connect(data_dir, session) if session else _connect(data_dir)
     try:
         event = _find(calendars, raw)
-        current = cloud.load_event(event)
+        current = cloud.load_event(event, allow_all_day=True)
         if current["version"] != snapshot["version"]:
             raise cloud.ICloudConflict("The event changed. Refresh and review it again.")
         if delete:
             cloud.delete_event(event, snapshot["version"])
         else:
-            ical = cloud.create_ical(title, current["start"], current["end"], current["zone"],
-                                     current["repeat"], current["interval"], current["count"])
-            cloud.update_event(event, snapshot["version"], ical)
+            new_title = current["title"] if title is None else title
+            values = current if schedule is None else schedule
+            ical = cloud.create_ical(new_title, values["start"], values["end"], values["zone"],
+                                     values["repeat"], values["interval"], values["count"],
+                                     all_day=current.get("all_day", False))
+            recurrence_changed = schedule is not None and any(
+                str(schedule[key]) != str(current[key]) for key in ("repeat", "interval", "count"))
+            cloud.update_event(event, snapshot["version"], ical, fields=fields,
+                               schedule_changed=schedule is not None, title_changed=title is not None,
+                               recurrence_changed=recurrence_changed)
     finally:
         client.close()

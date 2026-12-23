@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from perspective_meetings import features
 from perspective_meetings.calendar_store import (
     CalendarStore,
     calendar_database_path,
@@ -13,6 +14,50 @@ from perspective_meetings.calendar_store import (
 )
 
 
+@pytest.fixture
+def google_developer_mode(monkeypatch):
+    monkeypatch.setattr(features, "SHOW_GOOGLE_INTEGRATIONS", True)
+
+
+@pytest.fixture(autouse=True)
+def spoken(monkeypatch):
+    """Record calendar announcements instead of speaking them aloud."""
+    from perspective_meetings import calendar_ui
+
+    messages = []
+    monkeypatch.setattr(calendar_ui, "announce",
+                        lambda text, *_args, **_kwargs: messages.append(text))
+    return messages
+
+
+def actions(panel):
+    """Event actions menu rows as {label: (enabled, visible)}."""
+    return {label.split("\t")[0]: (bool(enabled), bool(visible))
+            for _group, label, _handler, enabled, visible in panel._event_actions()}
+
+
+def editor_saves(monkeypatch, fill):
+    """Make EventEditorDialog.ShowModal run ``fill(dialog)`` and then Save.
+
+    ``fill`` may return a dialog result to skip saving (for example wx.ID_CANCEL).
+    """
+    from perspective_meetings.calendar_event_editor import EventEditorDialog
+
+    opened = []
+
+    def show(dialog):
+        opened.append(dialog)
+        result = fill(dialog)
+        if result is not None:
+            return result
+        dialog.on_save(None)
+        return dialog.GetReturnCode()
+
+    monkeypatch.setattr(EventEditorDialog, "ShowModal", show)
+    return opened
+
+
+@pytest.mark.usefixtures("google_developer_mode")
 def test_combined_calendar_filter_and_stale_results(tmp_path, monkeypatch):
     import wx
 
@@ -90,6 +135,7 @@ def test_google_remote_edit_requires_confirmations_and_sends_only_title(tmp_path
                 "start": {"date": "2026-02-01"}, "end": {"date": "2026-02-02"}}
     try:
         monkeypatch.setattr("perspective_meetings.calendar_ui.RemoteEditDialog", Entry)
+        monkeypatch.setattr(dialog, "_google_is_available", lambda: True)
         answers = iter([wx.YES, wx.NO])
         monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: next(answers))
         monkeypatch.setattr(dialog, "_submit_remote", lambda source, operation, done: operation())
@@ -168,6 +214,7 @@ def test_google_remote_edit_sends_confirmed_dates_without_touching_other_fields(
                 "start": {"date": "2026-02-01"}, "end": {"date": "2026-02-02"}}
     try:
         monkeypatch.setattr("perspective_meetings.calendar_ui.RemoteEditDialog", Entry)
+        monkeypatch.setattr(dialog, "_google_is_available", lambda: True)
         monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: wx.YES)
         monkeypatch.setattr(dialog, "_submit_remote", lambda source, operation, done: operation())
         dialog._confirm_remote("Google", (Client(), snapshot), delete=False)
@@ -302,6 +349,7 @@ def test_remote_load_uses_only_saved_accounts_without_interactive_sign_in(tmp_pa
     assert calls == ["silent"]
 
 
+@pytest.mark.usefixtures("google_developer_mode")
 def test_combined_calendar_refreshes_off_ui_thread_when_opened_and_navigated(tmp_path, monkeypatch):
     import wx
 
@@ -345,6 +393,38 @@ def test_combined_calendar_refreshes_off_ui_thread_when_opened_and_navigated(tmp
         del app
 
 
+def test_release_hides_google_even_with_existing_opt_in(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings.settings import Preferences, save_preferences
+
+    monkeypatch.setattr(features, "SHOW_GOOGLE_INTEGRATIONS", False)
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", True)
+    save_preferences(tmp_path / "preferences.json", Preferences(beta_features_enabled=True))
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    calls = []
+    monkeypatch.setattr(CalendarDialog, "_load_remote",
+                        staticmethod(lambda source, *_: calls.append(source)))
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    try:
+        assert "Google" not in dialog.source_choice.GetItems()
+        assert "All" not in dialog.source_choice.GetItems()
+        rows = actions(dialog)
+        assert not rows["Google connection..."][1]
+        assert not rows["Review Google write..."][1]
+        assert not rows["Google sync and copy..."][1]
+        assert "Google" not in dialog.source_status.GetValue()
+        dialog.on_google_review(None)
+        dialog.refresh_agenda()
+        assert "Google" not in calls
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
 def test_local_source_does_not_refresh_remote_or_expose_unfinished_controls(tmp_path, monkeypatch):
     import wx
 
@@ -365,10 +445,324 @@ def test_local_source_does_not_refresh_remote_or_expose_unfinished_controls(tmp_
         assert [event["title"] for event in dialog.events] == ["Local"]
         assert dialog.source_choice.IsShown()
         assert dialog.source_choice.GetStringSelection() == "Local"
-        for control in (dialog.google_settings_button, dialog.google_review_button,
-                        dialog.google_sync_button, dialog.outlook_sync_button):
-            assert not control.IsShown()
+        rows = actions(dialog)
+        for label in ("Google connection...", "Review Google write...",
+                      "Google sync and copy...", "Outlook event sync..."):
+            assert not rows[label][1], label
         assert saved_account.read_bytes() == b"existing account data"
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
+@pytest.mark.usefixtures("google_developer_mode")
+def test_beta_exposes_google_without_outlook_and_all_combines_sources(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import features
+    from perspective_meetings.calendar_sources import AgendaItem
+    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings.settings import Preferences, save_preferences
+
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", False)
+    save_preferences(tmp_path / "preferences.json", Preferences(beta_features_enabled=True))
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    today = date.today()
+    store.add_event("Local", today.isoformat(), "09:00", "10:00")
+    calls = []
+
+    def load(source, _path, start, end):
+        calls.append((source, threading.current_thread() is threading.main_thread()))
+        item = AgendaItem(source, source, source, today, today + timedelta(days=1), {})
+        return ([item], "connected", []) if source == "iCloud" else ([item], "connected")
+
+    monkeypatch.setattr(CalendarDialog, "_load_remote", staticmethod(load))
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    try:
+        rows = actions(dialog)
+        assert rows["Google connection..."][1] and rows["Review Google write..."][1]
+        assert not rows["Outlook event sync..."][1]
+        assert dialog.source_choice.GetItems() == ["Local", "iCloud", "Combined", "All", "Google"]
+        assert not calls
+        dialog.source_choice.SetStringSelection("All")
+        dialog.on_source_choice(None)
+        deadline = time.monotonic() + 5
+        while any(state == "loading" for state in dialog._source_states.values()):
+            app.Yield()
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert {name for name, _ in calls} == {"Google", "iCloud"}
+        assert not any(on_main_thread for _, on_main_thread in calls)
+        sources = {event.get("_agenda_item").source if event.get("_agenda_item") else "Local"
+                   for event in dialog.events}
+        assert sources == {"Local", "Google", "iCloud"}
+        assert "Outlook" not in dialog.source_status.GetValue()
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
+@pytest.mark.usefixtures("google_developer_mode")
+def test_beta_disabled_after_start_hides_google(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import features
+    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings.settings import Preferences
+
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", False)
+    app = wx.App.Get() or wx.App(False)
+    frame = wx.Frame(None)
+    frame.preferences = Preferences(beta_features_enabled=True)
+    frame.beta_enabled_at_start = False
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    dialog = CalendarDialog(frame, store, data_dir=tmp_path)
+    try:
+        assert "Google" not in dialog.source_choice.GetItems()
+        rows = actions(dialog)
+        assert not rows["Google connection..."][1]
+        assert not rows["Review Google write..."][1]
+        dialog.on_google_settings(None)
+        assert "restart" in dialog.status.GetValue().lower()
+    finally:
+        dialog.Destroy()
+        frame.Destroy()
+        store.close()
+        del app
+
+
+@pytest.mark.parametrize("panel", [False, True])
+@pytest.mark.parametrize("show_remote", [False, True])
+@pytest.mark.usefixtures("google_developer_mode")
+def test_disabling_beta_gates_open_calendar_and_keeps_other_sources(
+        tmp_path, monkeypatch, panel, show_remote):
+    import wx
+
+    from perspective_meetings import features
+    from perspective_meetings.calendar_sources import AgendaItem
+    from perspective_meetings.calendar_ui import CalendarDialog, CalendarPanel
+    from perspective_meetings.settings import Preferences
+
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", show_remote)
+    app = wx.App.Get() or wx.App(False)
+    frame = wx.Frame(None)
+    frame.preferences = Preferences(beta_features_enabled=True)
+    frame.beta_enabled_at_start = True
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    store.add_event("Local", date.today().isoformat(), "09:00", "10:00")
+    calls = []
+    cls = CalendarPanel if panel else CalendarDialog
+    dialog = cls(frame, store, data_dir=tmp_path, meeting_database=tmp_path / "meetings.sqlite3")
+    try:
+        day = date.today()
+        item = AgendaItem("Google", "g", "Google", day, day + timedelta(days=1), {})
+        dialog._remote_items["Google"] = [item]
+        dialog.source_choice.SetStringSelection("All")
+        dialog._render_agenda()
+        frame.preferences = Preferences(beta_features_enabled=False)
+        dialog._on_google_idle(type("Idle", (), {"Skip": lambda self: None})())
+        rows = actions(dialog)
+        assert not rows["Google connection..."][0]
+        assert rows["Review Google write..."][0]
+        assert "disabled" in dialog.source_status.GetValue().lower()
+        assert all(not e.get("_agenda_item") for e in dialog.events)
+
+        def load(source, *args):
+            calls.append(source)
+            return ([], "connected", []) if source == "iCloud" else ([], "connected")
+
+        monkeypatch.setattr(dialog, "_load_remote", load)
+        dialog.refresh_agenda()
+        dialog.on_google_settings(None)
+        dialog.on_google_title_sync(None)
+        dialog._prepare_remote(item, delete=False)
+        dialog._prepare_remote(item, delete=True)
+        dialog._confirm_remote("Google", None, delete=True)
+        dialog._submit_remote("Google", lambda: calls.append("write"), lambda _: None)
+        frame.preferences = Preferences(beta_features_enabled=True)
+        dialog.on_google_settings(None)
+        assert "restart" in dialog.status.GetValue().lower()
+        deadline = time.monotonic() + 5
+        while any(state == "loading" for state in dialog._source_states.values()):
+            app.Yield()
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert "iCloud" in calls and "Google" not in calls and "write" not in calls
+        result = Future()
+        result.set_result(([item], "connected"))
+        dialog._remote_loaded("Google", dialog._generation, result)
+        assert not dialog._remote_items["Google"]
+        assert [event["title"] for event in dialog.events] == ["Local"]
+    finally:
+        dialog.Destroy()
+        frame.Destroy()
+        store.close()
+        del app
+
+
+@pytest.mark.usefixtures("google_developer_mode")
+def test_existing_remote_feature_flag_works_without_beta(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import features
+    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings.settings import Preferences
+
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", True)
+    app = wx.App.Get() or wx.App(False)
+    frame = wx.Frame(None)
+    frame.preferences = Preferences(beta_features_enabled=False)
+    frame.beta_enabled_at_start = False
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    dialog = CalendarDialog(frame, store, data_dir=tmp_path)
+    try:
+        assert dialog._google_is_available()
+        assert "Google" in dialog.source_choice.GetStrings()
+    finally:
+        dialog.Destroy()
+        frame.Destroy()
+        store.close()
+        del app
+
+
+@pytest.mark.usefixtures("google_developer_mode")
+def test_disabling_beta_does_not_interrupt_inflight_write(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import features
+    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings.settings import Preferences
+
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", False)
+    app = wx.App.Get() or wx.App(False)
+    frame = wx.Frame(None)
+    frame.preferences = Preferences(beta_features_enabled=True)
+    frame.beta_enabled_at_start = True
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    dialog = CalendarDialog(frame, store, data_dir=tmp_path)
+    started, release = threading.Event(), threading.Event()
+    completed = []
+
+    def write():
+        started.set()
+        assert release.wait(5)
+        return "finished"
+
+    try:
+        dialog._submit_remote("Google", write, completed.append)
+        assert started.wait(5)
+        frame.preferences = Preferences(beta_features_enabled=False)
+        dialog._on_google_idle(type("Idle", (), {"Skip": lambda self: None})())
+        assert dialog._remote_busy
+        release.set()
+        deadline = time.monotonic() + 5
+        while dialog._remote_busy:
+            app.Yield()
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert completed == ["finished"]
+        assert "disabled" in dialog.source_status.GetValue().lower()
+    finally:
+        release.set()
+        dialog.Destroy()
+        frame.Destroy()
+        store.close()
+        del app
+
+
+@pytest.mark.usefixtures("google_developer_mode")
+def test_disabling_beta_during_write_confirmation_prevents_write(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import features
+    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings.settings import Preferences
+
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", False)
+    app = wx.App.Get() or wx.App(False)
+    frame = wx.Frame(None)
+    frame.preferences = Preferences(beta_features_enabled=True)
+    frame.beta_enabled_at_start = True
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    dialog = CalendarDialog(frame, store, data_dir=tmp_path)
+    calls = []
+
+    class Client:
+        calendar_name = "Calendar"
+
+        def delete_event(self, *args, **kwargs):
+            calls.append("delete")
+
+    def confirm(*args, **kwargs):
+        frame.preferences = Preferences(beta_features_enabled=False)
+        return wx.YES
+
+    monkeypatch.setattr(wx, "MessageBox", confirm)
+    snapshot = {"id": "g", "etag": '"v"', "summary": "Event",
+                "start": {"date": "2026-02-01"}, "end": {"date": "2026-02-02"}}
+    try:
+        dialog._confirm_remote("Google", (Client(), snapshot), delete=True)
+        assert not calls and not dialog._remote_busy
+        assert "disabled" in dialog.status.GetValue().lower()
+    finally:
+        dialog.Destroy()
+        frame.Destroy()
+        store.close()
+        del app
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.usefixtures("google_developer_mode")
+def test_beta_pending_review_offline_and_cancellation(tmp_path, monkeypatch, version):
+    import wx
+
+    from perspective_meetings import features
+    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings.google_auth import WindowsTokenCache
+    from perspective_meetings.settings import Preferences, save_preferences
+
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", False)
+    save_preferences(tmp_path / "preferences.json", Preferences(beta_features_enabled=True))
+    cache = WindowsTokenCache(tmp_path / "google-agenda-account.dat")
+    record = {
+        "format_version": version, "subject": "subject", "binding": "binding",
+        "calendar_id": "calendar", "calendar_name": "Calendar", "write_access": True,
+        "pending_write": {"operation": "update", "event_id": "event", "etag": '"v"'},
+    }
+    if version == 1:
+        record.update(client_id="client", client_secret="secret", refresh_token="token")
+    else:
+        record["grant_generation"] = "removed-grant"
+    cache.save(record)
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    answers = iter([wx.CANCEL, wx.YES])
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: next(answers))
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+
+    def wait(wx_app):
+        deadline = time.monotonic() + 5
+        while dialog._remote_busy:
+            wx_app.Yield()
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+
+    try:
+        assert actions(dialog)["Review Google write..."][1]
+        save_preferences(tmp_path / "preferences.json", Preferences(beta_features_enabled=False))
+        dialog._on_google_idle(type("Idle", (), {"Skip": lambda self: None})())
+        assert actions(dialog)["Review Google write..."][0]
+        dialog.on_google_review(None)
+        wait(app)
+        assert cache.load()["pending_write"] == record["pending_write"]
+        dialog.on_google_review(None)
+        wait(app)
+        assert "pending_write" not in cache.load()
+        assert "No change was retried" in dialog.status.GetValue()
+        assert not (tmp_path / "google-shared-account.dat").exists()
     finally:
         dialog.Destroy()
         store.close()
@@ -383,18 +777,26 @@ def test_agenda_details_and_join_require_a_selected_event(tmp_path):
     app = wx.App.Get() or wx.App(False)
     store = CalendarStore(tmp_path / "meetings.sqlite3")
     store.add_event("Meeting", date.today().isoformat(), "09:00", "10:00")
+    store.add_event("Linked", date.today().isoformat(), "11:00", "12:00",
+                    meeting_link="https://example.invalid/meet")
     dialog = CalendarDialog(None, store)
     try:
-        assert not dialog.details_button.IsEnabled()
-        assert not dialog.join_button.IsEnabled()
-        dialog.agenda.SetSelection(0)
-        dialog.on_agenda_selection(None)
+        # Buttons stay enabled so the Tab order never changes; the menu reflects state.
         assert dialog.details_button.IsEnabled()
-        assert dialog.join_button.IsEnabled()
+        rows = actions(dialog)
+        assert not rows["Open details"][0] and not rows["Join meeting"][0]
+        dialog.on_details(None)
+        assert "Select an event" in dialog.status.GetValue()
+        assert not dialog.details.IsShown()
+        dialog.agenda.SetSelection(0)
+        rows = actions(dialog)
+        assert rows["Open details"][0] and not rows["Join meeting"][0]
+        dialog.agenda.SetSelection(1)
+        assert actions(dialog)["Join meeting"][0]
         dialog.view_date += timedelta(days=1)
         dialog.refresh_agenda()
-        assert not dialog.details_button.IsEnabled()
-        assert not dialog.join_button.IsEnabled()
+        rows = actions(dialog)
+        assert not rows["Open details"][0] and not rows["Join meeting"][0]
     finally:
         dialog.Destroy()
         store.close()
@@ -560,7 +962,7 @@ def test_event_changes_rollback_when_target_does_not_exist(tmp_path):
         store.close()
 
 
-def test_native_calendar_dialog_shows_agenda_and_saves_local_event(tmp_path):
+def test_native_calendar_dialog_shows_agenda_and_saves_local_event(tmp_path, monkeypatch):
     import wx
 
     from perspective_meetings.calendar_ui import CalendarDialog
@@ -568,14 +970,19 @@ def test_native_calendar_dialog_shows_agenda_and_saves_local_event(tmp_path):
     app = wx.App.Get() or wx.App(False)
     store = CalendarStore(tmp_path / "meetings.sqlite3")
     dialog = CalendarDialog(None, store)
+
+    def fill(editor):
+        assert editor.GetTitle() == "New event"
+        editor.title_input.SetValue("Local planning")
+        editor.date_input.SetValue(dialog.view_date.isoformat())
+        editor.start_input.SetValue("09:00")
+        editor.end_input.SetValue("10:00")
+
+    opened = editor_saves(monkeypatch, fill)
     try:
         assert dialog.agenda.GetCount() == 0
         dialog.on_new(None)
-        dialog.title_input.SetValue("Local planning")
-        dialog.date_input.SetValue(dialog.view_date.isoformat())
-        dialog.start_input.SetValue("09:00")
-        dialog.end_input.SetValue("10:00")
-        dialog.on_save(None)
+        assert len(opened) == 1
         assert [event["title"] for event in store.list_events(dialog.view_date.isoformat())] == [
             "Local planning"
         ]
@@ -586,30 +993,51 @@ def test_native_calendar_dialog_shows_agenda_and_saves_local_event(tmp_path):
         del app
 
 
-def test_calendar_preserves_unsaved_form_when_navigation_is_cancelled(tmp_path, monkeypatch):
+def test_escape_on_changed_event_dialog_asks_before_discarding(tmp_path, monkeypatch):
     import wx
 
-    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings.calendar_event_editor import EventEditorDialog
+    from perspective_meetings.calendar_ui import for_window
 
     app = wx.App.Get() or wx.App(False)
     store = CalendarStore(tmp_path / "meetings.sqlite3")
-    dialog = CalendarDialog(None, store)
+    editor = EventEditorDialog(None, store, for_window(None), initial_date=date(2027, 1, 4))
+    prompts = []
+    answers = [wx.NO, wx.YES]
+
+    def message(text, *args, **_kwargs):
+        prompts.append((text, args[1] if len(args) > 1 else None))
+        return answers.pop(0)
+
+    monkeypatch.setattr(wx, "MessageBox", message)
     try:
-        original_date = dialog.view_date
-        dialog.title_input.SetValue("Draft")
-        monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: wx.NO)
-        dialog.on_next(None)
-        assert dialog.view_date == original_date
-        assert dialog.title_input.GetValue() == "Draft"
-        dialog.on_new(None)
-        assert dialog.title_input.GetValue() == "Draft"
+        # Unchanged: Escape closes without asking.
+        editor.on_cancel(None)
+        assert editor.GetReturnCode() == wx.ID_CANCEL and not prompts
+        editor.SetReturnCode(0)
+        editor.Show()
+        app.Yield()
+        editor.start_input.SetFocus()
+        app.Yield()
+        editor.title_input.SetValue("Draft")
+        editor.start_input.SetFocus()
+        app.Yield()
+        editor.on_cancel(None)
+        assert prompts[0][0] == "Discard changes to this event?"
+        assert prompts[0][1] & wx.NO_DEFAULT
+        assert editor.GetReturnCode() == 0
+        assert editor.title_input.GetValue() == "Draft"
+        assert wx.Window.FindFocus() is editor.start_input  # back to the last field
+        editor.on_cancel(None)
+        assert editor.GetReturnCode() == wx.ID_CANCEL
+        assert store.list_events_range("0001-01-01") == []
     finally:
-        dialog.Destroy()
+        editor.Destroy()
         store.close()
         del app
 
 
-def test_calendar_does_not_duplicate_save_after_refresh_error(tmp_path, monkeypatch):
+def test_refresh_error_after_save_does_not_duplicate_event(tmp_path, monkeypatch):
     import wx
 
     from perspective_meetings.calendar_ui import CalendarDialog
@@ -617,16 +1045,20 @@ def test_calendar_does_not_duplicate_save_after_refresh_error(tmp_path, monkeypa
     app = wx.App.Get() or wx.App(False)
     store = CalendarStore(tmp_path / "meetings.sqlite3")
     dialog = CalendarDialog(None, store)
+
+    def fill(editor):
+        editor.title_input.SetValue("Saved once")
+        editor.start_input.SetValue("09:00")
+        editor.end_input.SetValue("10:00")
+
+    opened = editor_saves(monkeypatch, fill)
     try:
-        dialog.title_input.SetValue("Saved once")
-        dialog.start_input.SetValue("09:00")
-        dialog.end_input.SetValue("10:00")
         original = store.list_events
         monkeypatch.setattr(store, "list_events", lambda _: (_ for _ in ()).throw(sqlite3.OperationalError()))
         monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: wx.OK)
-        dialog.on_save(None)
+        dialog.on_new(None)
         monkeypatch.setattr(store, "list_events", original)
-        dialog.on_save(None)
+        assert len(opened) == 1 and opened[0].saved_id is not None
         assert len(store.list_events(dialog.view_date.isoformat())) == 1
     finally:
         dialog.Destroy()
@@ -685,7 +1117,7 @@ def test_invalid_backup_does_not_replace_calendar(tmp_path):
         store.close()
 
 
-def test_calendar_view_navigation_and_reminder_form(tmp_path):
+def test_calendar_view_navigation_and_reminder_form(tmp_path, monkeypatch):
     from datetime import date
 
     import wx
@@ -697,6 +1129,18 @@ def test_calendar_view_navigation_and_reminder_form(tmp_path):
     store.add_event("Monday", "2026-12-07", "09:00", "10:00")
     store.add_event("Saturday", "2026-12-12", "09:00", "10:00")
     dialog = CalendarDialog(None, store)
+
+    def fill(editor):
+        editor.title_input.SetValue("Draft")
+        editor.date_input.SetValue("2026-12-12")
+        editor.start_input.SetValue("11:00")
+        editor.end_input.SetValue("12:00")
+        editor.reminder_enabled.SetValue(True)
+        editor.on_reminder_toggle(None)
+        assert editor.reminder_minutes.IsEnabled()
+        editor.reminder_minutes.SetValue("20")
+
+    editor_saves(monkeypatch, fill)
     try:
         dialog._navigate(date(2026, 12, 12))
         dialog.view_choice.SetStringSelection("Week")
@@ -705,16 +1149,9 @@ def test_calendar_view_navigation_and_reminder_form(tmp_path):
         dialog.view_choice.SetStringSelection("Agenda")
         dialog.on_view_choice(None)
         assert [e["title"] for e in dialog.events] == ["Saturday"]
-        dialog.title_input.SetValue("Draft")
         dialog.view_choice.SetStringSelection("Month")
         dialog.on_view_choice(None)
-        assert dialog.title_input.GetValue() == "Draft"
-        dialog.date_input.SetValue("2026-12-12")
-        dialog.start_input.SetValue("11:00")
-        dialog.end_input.SetValue("12:00")
-        dialog.reminder_enabled.SetValue(True)
-        dialog.reminder_minutes.SetValue("20")
-        dialog.on_save(None)
+        dialog.on_new(None)
         event = next(e for e in store.list_events("2026-12-12") if e["title"] == "Draft")
         assert store.list_reminders(event["id"])[0]["lead_minutes"] == 20
     finally:
@@ -723,7 +1160,7 @@ def test_calendar_view_navigation_and_reminder_form(tmp_path):
         del app
 
 
-def test_calendar_jump_units_and_date_focus_preserve_drafts(tmp_path, monkeypatch):
+def test_calendar_jump_units_and_date_entry(tmp_path):
     from datetime import date
 
     import wx
@@ -735,35 +1172,32 @@ def test_calendar_jump_units_and_date_focus_preserve_drafts(tmp_path, monkeypatc
     dialog = CalendarDialog(None, store)
     try:
         dialog._navigate(date(2024, 2, 29))
-        dialog.jump_choice.SetStringSelection("Year")
+        dialog.jump_unit = "Year"
         dialog.on_next(None)
         assert dialog.view_date == date(2025, 2, 28)
-        dialog.jump_choice.SetStringSelection("Month")
+        dialog.jump_unit = "Month"
         dialog.on_previous(None)
         assert dialog.view_date == date(2025, 1, 28)
-        dialog.jump_choice.SetStringSelection("Week")
+        dialog.jump_unit = "Week"
         dialog.on_next(None)
         assert dialog.view_date == date(2025, 2, 4)
-        dialog.jump_choice.SetStringSelection("Day")
+        dialog.jump_unit = "Day"
         dialog.on_previous(None)
         assert dialog.view_date == date(2025, 2, 3)
-        dialog.title_input.SetValue("Draft")
-        monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: wx.NO)
-        dialog.on_next(None)
-        assert dialog.view_date == date(2025, 2, 3)
         dialog.on_focus_date(None)
-        assert dialog.title_input.GetValue() == "Draft"
+        assert "press Enter" in dialog.status.GetValue()
+        # Enter in the agenda date field applies it; there is no Show date button.
+        assert not hasattr(dialog, "go_to_date_button")
         dialog.agenda_date.SetValue("2026-03-15")
         dialog.on_go_to_date(None)
-        assert dialog.view_date == date(2025, 2, 3)
-        assert dialog.title_input.GetValue() == "Draft"
+        assert dialog.view_date == date(2026, 3, 15)
     finally:
         dialog.Destroy()
         store.close()
         del app
 
 
-def test_calendar_details_are_read_only_and_do_not_discard_draft(tmp_path, monkeypatch):
+def test_calendar_details_are_read_only_and_never_show_the_link(tmp_path):
     import wx
 
     from perspective_meetings import calendar_ui
@@ -773,30 +1207,16 @@ def test_calendar_details_are_read_only_and_do_not_discard_draft(tmp_path, monke
     store.add_event("Meeting", "2026-12-12", "09:00", "10:00",
                     meeting_link="https://example.invalid/meet?passcode=test")
     dialog = calendar_ui.CalendarDialog(None, store)
-    shown = []
-
-    class Details:
-        def __init__(self, _parent, text):
-            shown.append(text)
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            pass
-
-        def ShowModal(self):
-            return wx.ID_CLOSE
-
     try:
         dialog._navigate(date(2026, 12, 12))
         dialog.agenda.SetSelection(0)
-        dialog.title_input.SetValue("Unsaved draft")
-        monkeypatch.setattr(calendar_ui, "EventDetailsDialog", Details)
         dialog.on_details(None)
-        assert "Title: Meeting" in shown[0]
-        assert "https://example.invalid/meet?passcode=test" in shown[0]
-        assert dialog.title_input.GetValue() == "Unsaved draft"
+        assert dialog.details.IsShown()
+        lines = [dialog.details.GetItemText(row) for row in range(dialog.details.GetItemCount())]
+        assert "Title: Meeting" in lines
+        assert any(line.startswith("Meeting link: Online meeting") for line in lines)
+        assert not any("example.invalid" in line or "passcode" in line for line in lines)
+        assert not any(line.startswith("Event ID") for line in lines)
         assert store.list_events("2026-12-12")[0]["title"] == "Meeting"
     finally:
         dialog.Destroy()
@@ -954,7 +1374,7 @@ def test_recurrence_limits_reject_without_partial_events(tmp_path, kwargs):
         store.close()
 
 
-def test_calendar_ui_creates_weekly_overnight_recurrence(tmp_path):
+def test_calendar_ui_creates_weekly_overnight_recurrence(tmp_path, monkeypatch):
     import wx
 
     from perspective_meetings.calendar_ui import CalendarDialog
@@ -962,16 +1382,22 @@ def test_calendar_ui_creates_weekly_overnight_recurrence(tmp_path):
     app = wx.App.Get() or wx.App(False)
     store = CalendarStore(tmp_path / "meetings.sqlite3")
     dialog = CalendarDialog(None, store)
+
+    def fill(editor):
+        editor.title_input.SetValue("Overnight practice")
+        editor.date_input.SetValue("2026-12-12")
+        editor.start_input.SetValue("23:00")
+        editor.end_input.SetValue("01:00")
+        editor.overnight_input.SetValue(True)
+        editor.recurrence_choice.SetSelection(2)
+        editor.on_recurrence_choice(None)
+        assert editor.recurrence_interval.IsEnabled() and editor.recurrence_count.IsEnabled()
+        editor.recurrence_interval.SetValue("1")
+        editor.recurrence_count.SetValue("3")
+
+    editor_saves(monkeypatch, fill)
     try:
-        dialog.title_input.SetValue("Overnight practice")
-        dialog.date_input.SetValue("2026-12-12")
-        dialog.start_input.SetValue("23:00")
-        dialog.end_input.SetValue("01:00")
-        dialog.overnight_input.SetValue(True)
-        dialog.recurrence_choice.SetSelection(2)
-        dialog.recurrence_interval.SetValue("1")
-        dialog.recurrence_count.SetValue("3")
-        dialog.on_save(None)
+        dialog.on_new(None)
         events = store.list_events_range("2026-12-12", "2027-01-02")
         assert [event["date"] for event in events] == [
             "2026-12-12", "2026-12-19", "2026-12-26"
@@ -1001,13 +1427,19 @@ def test_calendar_ui_requires_explicit_scope_for_recurrence_edits_and_deletes(
         event["id"] for event in store.list_events_range(start.isoformat())
     }
     dialog = CalendarDialog(None, store)
+
+    def fill(editor):
+        assert editor.GetTitle() == "Edit event: Series"
+        assert not editor.recurrence_choice.IsShown()
+        assert "series" in editor.note.GetLabel()
+        editor.title_input.SetValue("Z exception")
+
+    editor_saves(monkeypatch, fill)
     try:
         dialog._navigate(start)
         dialog.agenda.SetSelection(0)
-        dialog.on_edit(None)
-        dialog.title_input.SetValue("Z exception")
         monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: wx.NO)
-        dialog.on_save(None)
+        dialog.on_edit(None)
         events = store.list_events_range(start.isoformat())
         assert len(events) == 2
         assert sum(event["title"] == "Z exception" for event in events) == 1
@@ -1127,35 +1559,44 @@ def test_v3_calendar_and_backup_migrate_links_without_altering_source_backup(tmp
         store.close()
 
 
-def test_calendar_link_form_prefill_is_unsaved_and_preserves_drafts(tmp_path, monkeypatch):
+def test_calendar_link_prefill_is_unsaved_until_save_and_link_can_be_cleared(tmp_path, monkeypatch):
     import wx
 
-    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings import calendar_ui
+    from perspective_meetings.calendar_event_editor import EventEditorDialog
 
     app = wx.App.Get() or wx.App(False)
     store = CalendarStore(tmp_path / "meetings.sqlite3")
     meeting = {"name": "Deb's meeting", "url": "https://example.invalid/?pwd=complete&room=2"}
-    dialog = CalendarDialog(None, store, meeting=meeting)
+    editor = EventEditorDialog(None, store, calendar_ui.for_window(None), meeting=meeting,
+                               initial_date=date.today())
     try:
-        assert dialog.title_input.GetValue() == meeting["name"]
-        assert dialog.link_input.GetValue() == meeting["url"]
+        assert editor.GetTitle() == "New event"
+        assert editor.title_input.GetValue() == meeting["name"]
+        assert editor.link_input.GetValue() == meeting["url"]
+        assert "Nothing is uploaded or opened" in " ".join(editor.note.GetLabel().split())
         assert store.list_events_range("0001-01-01") == []
-        monkeypatch.setattr(wx, "MessageBox", lambda *args, **kwargs: wx.NO)
-        assert dialog.prefill_meeting({"name": "Replace", "url": ""}) is False
-        dialog.on_new(None)
-        assert dialog.title_input.GetValue() == meeting["name"]
-        dialog.start_input.SetValue("09:00")
-        dialog.end_input.SetValue("10:00")
-        dialog.reminder_enabled.SetValue(True)
-        dialog.on_save(None)
-        event = store.list_events(dialog.view_date.isoformat())[0]
+        editor.start_input.SetValue("09:00")
+        editor.end_input.SetValue("10:00")
+        editor.reminder_enabled.SetValue(True)
+        editor.on_save(None)
+        assert editor.GetReturnCode() == wx.ID_OK
+        event = store.list_events(date.today().isoformat())[0]
+        assert editor.saved_id == event["id"]
         assert event["meeting_link"] == meeting["url"]
         assert len(store.list_reminders(event["id"])) == 1
+    finally:
+        editor.Destroy()
+    dialog = calendar_ui.CalendarDialog(None, store)
+
+    def fill(edit):
+        assert edit.link_input.GetValue() == meeting["url"]
+        edit.link_input.SetValue("")
+
+    editor_saves(monkeypatch, fill)
+    try:
         dialog.agenda.SetSelection(0)
         dialog.on_edit(None)
-        assert dialog.link_input.GetValue() == meeting["url"]
-        dialog.link_input.SetValue("")
-        dialog.on_save(None)
         assert store.get_event(event["id"])["meeting_link"] == ""
     finally:
         dialog.Destroy()
@@ -1175,27 +1616,19 @@ def test_join_is_explicit_and_revalidates_current_saved_link(tmp_path, monkeypat
     messages = []
     monkeypatch.setattr(wx, "MessageBox", lambda message, *args, **kwargs: messages.append(message) or wx.OK)
     link = "https://example.invalid/?pwd=do-not-log"
+    store.add_event("Join test", date.today().isoformat(), "09:00", "10:00", meeting_link=link)
     dialog = calendar_ui.CalendarDialog(None, store)
     try:
-        dialog.title_input.SetValue("Join test")
-        dialog.start_input.SetValue("09:00")
-        dialog.end_input.SetValue("10:00")
-        dialog.link_input.SetValue(link)
-        dialog.on_save(None)
         dialog.agenda.SetSelection(0)
-        dialog.on_edit(None)
+        dialog.on_details(None)
         assert opened == []
         current = dialog.events[0]
-        dialog.link_input.SetValue("https://example.invalid/draft?pwd=unsaved")
-        dialog.on_join(None)
-        assert opened == []
-        assert "Save your event changes" in dialog.status.GetLabel()
-        dialog.link_input.SetValue(link)
         replacement = "https://example.invalid/new?pwd=keep-query"
         store.edit_event(current["id"], current["title"], current["date"],
                          current["start"], current["end"], meeting_link=replacement)
         dialog.on_join(None)
         assert opened == [replacement]
+        assert "keep-query" not in dialog.status.GetValue()
 
         def fail_open(_link):
             raise OSError(f"Cannot open {replacement}")
@@ -1256,6 +1689,7 @@ def test_open_calendar_prefill_api_never_saves_or_opens(tmp_path, monkeypatch):
     import wx
 
     from perspective_meetings import calendar_ui
+    from perspective_meetings.calendar_event_editor import EventEditorDialog
 
     app = wx.App.Get() or wx.App(False)
     meeting = {"name": "Prefilled", "url": "https://example.invalid/?pwd=keep"}
@@ -1263,6 +1697,8 @@ def test_open_calendar_prefill_api_never_saves_or_opens(tmp_path, monkeypatch):
         calendar_ui.os, "startfile",
         lambda _: pytest.fail("Prefilling must not open a link"),
     )
+    monkeypatch.setattr(calendar_ui, "CalendarDialog",
+                        lambda *_a, **_k: pytest.fail("Prefill opens only the event editor"))
 
     def inspect_draft(dialog):
         assert dialog.title_input.GetValue() == meeting["name"]
@@ -1271,6 +1707,75 @@ def test_open_calendar_prefill_api_never_saves_or_opens(tmp_path, monkeypatch):
         assert dialog.store.list_events_range("0001-01-01") == []
         return wx.ID_CANCEL
 
-    monkeypatch.setattr(calendar_ui.CalendarDialog, "ShowModal", inspect_draft)
+    monkeypatch.setattr(EventEditorDialog, "ShowModal", inspect_draft)
     assert calendar_ui.open_calendar(None, tmp_path / "meetings.sqlite3", meeting) == wx.ID_CANCEL
+    assert calendar_ui.open_calendar(None, tmp_path / "meetings.sqlite3", meeting,
+                                     quick=True) == wx.ID_CANCEL
     del app
+
+
+def _access_keys(window, kinds):
+    keys = []
+    for child in window.GetChildren():
+        if isinstance(child, kinds) and child.IsShown():
+            label = child.GetLabel().replace("&&", "")
+            if "&" in label:
+                keys.append((label[label.index("&") + 1].casefold(), label))
+    return keys
+
+
+@pytest.mark.parametrize("remote", [False, True])
+@pytest.mark.usefixtures("google_developer_mode")
+def test_calendar_panel_and_editor_access_keys_are_unique_and_avoid_menu_titles(
+        tmp_path, monkeypatch, remote):
+    import wx
+
+    from perspective_meetings.calendar_event_editor import EventEditorDialog
+    from perspective_meetings.calendar_ui import CalendarDialog, CalendarPanel
+
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", remote)
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    store.add_event("Event & more", date.today().isoformat(), "09:00", "10:00")
+    store.add_event("Series", date.today().isoformat(), "11:00", "12:00",
+                    recurrence_frequency="daily", occurrence_count=2)
+    frame = wx.Frame(None)
+    panel = CalendarPanel(frame, store, data_dir=tmp_path,
+                          meeting_database=tmp_path / "meetings.sqlite3")
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    menu_titles = set("fevmcth")  # File Edit View Meeting Calendar Tools Help
+    kinds = (wx.StaticText, wx.Button, wx.CheckBox)
+    try:
+        # Panel, including the conditional iCloud calendar and details controls.
+        panel._show_controls((panel.icloud_calendar_label, panel.icloud_calendar_choice,
+                              panel.source_status_label, panel.source_status), True)
+        panel.agenda.SetSelection(0)
+        panel.on_details(None)
+        keys = _access_keys(panel, kinds)
+        letters = [key for key, _label in keys]
+        assert len(letters) == len(set(letters)), keys
+        assert not set(letters) & menu_titles, keys
+        assert set(letters) == set("gpxywrusdnoila"), keys
+        assert panel.details_label.GetLabel() == "&Details for Event && more:"
+        close_keys = _access_keys(dialog, kinds)
+        assert dialog.close_button.GetLabel() == "Close"
+        assert len({key for key, _ in close_keys}) == len(close_keys)
+        # The event editor is a separate window, checked on its own (new and series edit).
+        for event in (None, store.list_events(date.today().isoformat())[1]):
+            editor = EventEditorDialog(frame, store, panel.date_format, event=event)
+            try:
+                keys = _access_keys(editor, kinds)
+                letters = [key for key, _label in keys]
+                assert len(letters) == len(set(letters)), keys
+                expected = set("ilda" "nx" "bus")
+                if event is None:
+                    expected |= set("rko")
+                assert set(letters) == expected, keys
+                assert editor.cancel_button.GetLabel() == "Cancel"
+            finally:
+                editor.Destroy()
+    finally:
+        dialog.Destroy()
+        frame.Destroy()
+        store.close()
+        del app

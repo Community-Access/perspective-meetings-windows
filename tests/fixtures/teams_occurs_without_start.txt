@@ -1,0 +1,10 @@
+From: Organizer <organizer@example.org>
+Sent: Monday, December 21, 2026 9:15 AM
+Subject: Team Sync
+When: Occurs every Monday and Wednesday effective 1/4/2027 until 2/3/2027 from 9:00 AM to 9:30 AM (UTC-05:00) Eastern Time (US & Canada).
+
+Microsoft Teams meeting
+Join on your computer, mobile app or room device
+Click here to join the meeting <https://teams.microsoft.com/l/meetup-join/19%3ameeting_SAMPLE%40thread.v2/0?context=%7b%22Tid%22%3a%22SECRET%22%7d>
+Meeting ID: 200 000 000 000
+Passcode: SECRET

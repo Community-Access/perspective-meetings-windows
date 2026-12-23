@@ -43,6 +43,7 @@ from .calendar_store import validate_event
 from .google_calendar import GoogleConflict, GoogleUnsupportedEvent
 from .google_local_sync import GoogleTitleSync, _offset
 from .google_sync_store import GoogleSyncStateError, _encoded
+from .tz_offsets import valid_offsets as _valid_offsets  # re-exported for compatibility
 
 _RFC3339 = re.compile(
     r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)\Z"
@@ -56,16 +57,6 @@ def _zone(name):
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError):
         raise GoogleUnsupportedEvent("The chosen IANA time zone data is unavailable.") from None
-
-
-def _valid_offsets(naive, zone):
-    offsets = set()
-    for fold in (0, 1):
-        candidate = naive.replace(tzinfo=zone, fold=fold)
-        back = candidate.astimezone(timezone.utc).astimezone(zone)
-        if back.replace(tzinfo=None) == naive and back.utcoffset() == candidate.utcoffset():
-            offsets.add(candidate.utcoffset())
-    return offsets
 
 
 def _local_times(row, zone, start_offset, end_offset):

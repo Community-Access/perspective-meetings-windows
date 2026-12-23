@@ -1,6 +1,6 @@
 # The meeting, the missing link, and QUILLbert's very important folder
 
-*A Perspective Meetings 2.0 story from QUILLBee, QUILLbert and their friends.*
+*A Perspective Meetings 2.1 story from QUILLBee, QUILLbert and their friends.*
 
 The invitation said seven o'clock. The choir was ready. The accompanist had
 her music, the singers had their tea, and QUILLBee had a message from
@@ -65,7 +65,6 @@ QUILLBee also uses iCloud. In Preferences she connected her Apple Account with
 an app-specific password, chose her default calendar and time zone, and
 refreshed the calendar list when she wanted it. She could browse local and
 iCloud calendars, search, arrange columns, and work with supported events.
-
 For the concert planning meeting she entered a start time and chose
 **60 minutes**. The end time followed along. Other presets and a custom end
 were there too, in case QUILLbert's idea for a solo required considerably
@@ -76,7 +75,7 @@ include. An invitation is a choice: if she asks to send one, she reviews and
 confirms it, and iCloud handles delivery. Without that choice, the selected
 contact details are plain text in the event description, not invitations.
 
-The Contacts menu lets her browse contacts and edit supported fields.
+The View menu lets her open iCloud Contacts and edit supported fields.
 Some iCloud events, recurring patterns and contact formats cannot be edited;
 the [user guide](USER-GUIDE.md#icloud-calendar) explains the details.
 QUILLbert's solo remains a matter for the choir.
@@ -131,7 +130,7 @@ When QUILLbert had a question that was not answered by "try looking in the
 choir folder," he chose **Help > Get Help from Support...**, or
 **Ctrl+Alt+F2**. The app prepared a message in his own email program; he
 could review and send it there, or copy it into webmail. Nothing was sent
-for him. There is also a separate option to report a public GitHub issue.
+for him.
 
 ## Made together
 

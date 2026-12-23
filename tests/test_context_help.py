@@ -175,48 +175,63 @@ def test_f1_help_keeps_an_active_modal_open_and_restores_focus(frame, monkeypatc
         dialog.Destroy()
 
 
-def test_calendar_f1_topics_and_fallback_preserve_unsaved_event(app, frame, monkeypatch, tmp_path):
+def test_calendar_f1_topics_and_fallback_do_not_change_the_view(app, frame, monkeypatch, tmp_path):
+    from datetime import date
+
+    from perspective_meetings import calendar_ui
+    from perspective_meetings.calendar_event_editor import EventEditorDialog
+
+    monkeypatch.setattr(calendar_ui, "announce", lambda *_args, **_kwargs: None)
     messages = _capture_help(monkeypatch)
     store = CalendarStore(tmp_path / "meetings.sqlite3")
+    store.add_event("Private event title", "2027-01-02", "09:00", "10:00",
+                    meeting_link="https://example.org/?pwd=private-token")
     dialog = CalendarDialog(frame, store)
     dialog.Show()
-    dialog.title_input.SetValue("Uncommitted event")
-    dialog.date_input.SetValue("2027-01-02")
-    dialog.start_input.SetValue("09:00")
-    dialog.end_input.SetValue("10:00")
-    before = dialog._form_values()
+    dialog._navigate(date(2027, 1, 2))
+    dialog.agenda.SetSelection(0)
+    dialog.on_details(None)
     app.Yield()
+    before = (dialog.view_date, dialog.agenda.GetSelection(), dialog.details.GetItemCount())
     try:
         controls = [
             dialog.agenda_date,
-            dialog.go_to_date_button,
             dialog.previous_button,
             dialog.next_button,
             dialog.today_button,
+            dialog.view_choice,
             dialog.source_choice,
-            dialog.refresh_button,
-            dialog.google_settings_button,
-            dialog.google_review_button,
-            dialog.google_sync_button,
-            dialog.outlook_sync_button,
             dialog.agenda,
+            dialog.details,
             dialog.new_button,
+            dialog.details_button,
             dialog.edit_button,
             dialog.delete_button,
-            dialog.title_input,
-            dialog.date_input,
-            dialog.start_input,
-            dialog.end_input,
-            dialog.save_button,
+            dialog.actions_button,
+            dialog.status,
         ]
         for control in controls:
             context_help.show_context_help(dialog, control)
         assert len(set(messages)) == len(controls)
-        assert "local and configured icloud events" in context_help.context_help_for(
-            dialog, dialog.FindWindow(wx.ID_CANCEL)
-        ).lower()
-        assert dialog._form_values() == before
-        assert all("Uncommitted event" not in message for message in messages)
+        fallback = context_help.context_help_for(dialog, dialog.FindWindow(wx.ID_CANCEL)).lower()
+        assert "local and configured icloud events" in fallback
+        # The old disclosure paragraph now lives in F1 help.
+        assert "backups include complete private meeting links" in fallback
+        assert (dialog.view_date, dialog.agenda.GetSelection(),
+                dialog.details.GetItemCount()) == before
+        assert all("Private event title" not in message and "private-token" not in message
+                   for message in messages)
+        editor = EventEditorDialog(dialog, store, dialog.date_format)
+        try:
+            editor.title_input.SetValue("Uncommitted event")
+            for control in (editor.title_input, editor.link_input, editor.date_input,
+                            editor.start_input, editor.end_input, editor.save_button):
+                context_help.show_context_help(editor, control)
+            assert len(set(messages[-6:])) == 6
+            assert editor.title_input.GetValue() == "Uncommitted event"
+            assert all("Uncommitted event" not in message for message in messages)
+        finally:
+            editor.Destroy()
     finally:
         dialog.Destroy()
         store.close()

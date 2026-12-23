@@ -24,37 +24,61 @@ def items():
     ]
 
 
-def test_quick_local_event_dialog_hides_agenda_and_saves(tmp_path, monkeypatch):
+@pytest.fixture(autouse=True)
+def spoken(monkeypatch):
+    """Record calendar announcements instead of speaking them aloud."""
+    from perspective_meetings import calendar_ui
+
+    messages = []
+    monkeypatch.setattr(calendar_ui, "announce",
+                        lambda text, *_args, **_kwargs: messages.append(text))
+    return messages
+
+
+def test_quick_local_event_opens_only_the_editor_and_saves(tmp_path, monkeypatch, spoken):
     import wx
 
-    from perspective_meetings.calendar_store import CalendarStore
-    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings import calendar_ui
+    from perspective_meetings.calendar_event_editor import EventEditorDialog
 
     app = wx.GetApp() or wx.App(False)
-    store = CalendarStore(tmp_path / "calendar.sqlite3")
-    day = date(2027, 1, 4)
-    dialog = CalendarDialog(None, store, meeting={"name": "Planning",
-                                                 "url": "https://example.test/room"},
-                            quick=True, initial_date=day)
-    done = []
-    monkeypatch.setattr(dialog, "EndModal", done.append)
-    try:
-        assert not dialog.agenda.IsShown()
-        assert dialog.title_input.IsShown()
+    day = date.today()
+    opened = []
+
+    def fill(dialog):
+        opened.append(dialog.GetTitle())
         assert dialog.title_input.GetValue() == "Planning"
-        assert dialog.link_input.GetValue() == "https://example.test/room"
+        assert dialog.link_input.GetValue() == "https://example.test/room?pwd=secret"
         assert dialog.date_input.GetValue() == dialog.date_format.format(day)
         dialog.start_input.SetValue("09:00")
         dialog.end_input.SetValue("10:00")
         dialog.on_save(None)
-        assert done == [wx.ID_OK]
-        events = store.list_events(day.isoformat())
+        return dialog.GetReturnCode()
+
+    monkeypatch.setattr(EventEditorDialog, "ShowModal", fill)
+    monkeypatch.setattr(calendar_ui, "CalendarDialog",
+                        lambda *_a, **_k: pytest.fail("Quick create must not open the calendar"))
+    try:
+        result = calendar_ui.open_calendar(
+            None, tmp_path / "calendar.sqlite3",
+            meeting={"name": "Planning", "url": "https://example.test/room?pwd=secret"},
+            quick=True)
+        assert result == wx.ID_OK
+        assert opened == ["New event"]
+        from perspective_meetings.calendar_store import CalendarStore
+
+        store = CalendarStore(tmp_path / "calendar.sqlite3")
+        try:
+            events = store.list_events(day.isoformat())
+        finally:
+            store.close()
         assert len(events) == 1
         assert events[0]["title"] == "Planning"
-        assert events[0]["meeting_link"] == "https://example.test/room"
+        assert events[0]["meeting_link"] == "https://example.test/room?pwd=secret"
+        assert spoken[-1].startswith("Event saved: Planning, ")
+        assert spoken[-1].endswith(" 09:00.")
+        assert "example.test" not in spoken[-1] and "secret" not in spoken[-1]
     finally:
-        dialog.Destroy()
-        store.close()
         del app
 
 
@@ -148,8 +172,7 @@ def test_gui_columns_sort_selection_persistence_and_reopen(tmp_path, monkeypatch
         dialog._sort_by("title", False)
         assert [event["title"] for event in dialog.events] == ["Alpha", "Zulu"]
         assert dialog.events[dialog.agenda.GetSelection()]["id"] == selected_id
-        dialog.sort_direction.SetSelection(1)
-        dialog.on_sort_choice(None)
+        dialog._sort_by("title", True)
         assert [event["title"] for event in dialog.events] == ["Zulu", "Alpha"]
         assert dialog.events[dialog.agenda.GetSelection()]["id"] == selected_id
 
@@ -179,7 +202,7 @@ def test_gui_columns_sort_selection_persistence_and_reopen(tmp_path, monkeypatch
     try:
         assert reopened.view_preferences["order"] == ["title", "source", "start", "end", "recurrence"]
         assert reopened.view_preferences["visible"] == ["source", "start"]
-        assert reopened.sort_choice.GetStringSelection() == "Source"
+        assert reopened.view_preferences["sort"] == "source"
         assert reopened.agenda.GetColumnCount() == 2
     finally:
         reopened.Destroy()
@@ -213,7 +236,7 @@ def test_event_navigation_remains_chronological_when_sorted_by_title(tmp_path):
         del app
 
 
-def test_search_result_navigates_to_local_event_without_losing_cancelled_draft(tmp_path, monkeypatch):
+def test_search_result_navigates_to_local_event(tmp_path, monkeypatch):
     import wx
 
     from perspective_meetings.calendar_search import SearchHit
@@ -231,12 +254,7 @@ def test_search_result_navigates_to_local_event_without_losing_cancelled_draft(t
                         lambda *_args: hit)
     dialog = CalendarDialog(None, store, data_dir=tmp_path)
     try:
-        dialog.title_input.SetValue("Unsaved draft")
-        monkeypatch.setattr(dialog, "_confirm_discard", lambda: False)
-        dialog.on_search_events(None)
-        assert dialog.title_input.GetValue() == "Unsaved draft"
         assert dialog.view_date != day
-        monkeypatch.setattr(dialog, "_confirm_discard", lambda: True)
         dialog.on_search_events(None)
         assert dialog.view_date == day
         assert dialog.events[dialog.agenda.GetSelection()]["id"] == item.event_id
@@ -261,51 +279,49 @@ def test_recurring_icloud_search_result_is_read_only(tmp_path, monkeypatch):
     hit = SearchHit(item, frozenset({"title"}), frozenset())
     monkeypatch.setattr("perspective_meetings.calendar_search_ui.open_search",
                         lambda *_args: hit)
-    messages = []
-
-    class Details:
-        def __init__(self, _parent, text):
-            messages.append(text)
-        def __enter__(self):
-            return self
-        def __exit__(self, *_args):
-            pass
-        def ShowModal(self):
-            return wx.ID_CLOSE
-
-    monkeypatch.setattr("perspective_meetings.calendar_ui.EventDetailsDialog", Details)
+    monkeypatch.setattr("perspective_meetings.icloud_agenda.details",
+                        lambda *_args: pytest.fail("read-only occurrences are not fetched"))
     dialog = CalendarDialog(None, store, data_dir=tmp_path)
     try:
         dialog.on_search_events(None)
-        assert "Recurring target" in messages[0]
-        assert "read-only" in messages[0]
+        lines = [dialog.details.GetItemText(row) for row in range(dialog.details.GetItemCount())]
+        assert "Title: Recurring target" in lines
+        assert "Repeats: Yes, read-only occurrence" in lines
+        assert "Matched: title" in lines
+        assert any("read-only" in line for line in lines)
+        assert dialog.details.IsShown()
         assert dialog.source_choice.GetStringSelection() == "Local"
         assert dialog._pending_selection is None
+        # Enter on a line cannot edit an event that is not in the agenda.
+        dialog._activate_detail(0)
+        assert "read-only" in dialog.status.GetValue()
     finally:
         dialog.Destroy()
         store.close()
         del app
 
 
-def test_refresh_feedback_only_moves_focus_from_refresh_button(monkeypatch):
-    from types import SimpleNamespace
-
+def test_explicit_refresh_reports_sources_without_moving_focus(tmp_path, monkeypatch, spoken):
     import wx
 
+    from perspective_meetings.calendar_store import CalendarStore
     from perspective_meetings.calendar_ui import CalendarDialog
 
-    refresh = object()
-    focused = []
-    status = SimpleNamespace(SetFocus=lambda: focused.append("status"),
-                             SetInsertionPoint=lambda position: focused.append(position))
-    dialog = SimpleNamespace(refresh_button=refresh, source_status=status)
-    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: refresh))
-    CalendarDialog._focus_refresh_status(dialog)
-    assert focused == ["status", 0]
-    focused.clear()
-    monkeypatch.setattr(wx.Window, "FindFocus", staticmethod(lambda: object()))
-    CalendarDialog._focus_refresh_status(dialog)
-    assert focused == []
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    moved = []
+    monkeypatch.setattr(dialog.source_status, "SetFocus", lambda: moved.append(True))
+    try:
+        dialog.on_refresh(None)
+        assert dialog.status.GetValue().startswith("Local: available")
+        assert spoken[-1] == dialog.status.GetValue()
+        assert not moved
+        assert not dialog.source_status.IsShown()  # Shown only when a source has a problem.
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
 
 
 def test_embedded_calendar_leave_and_shutdown_without_window():
@@ -315,24 +331,18 @@ def test_embedded_calendar_leave_and_shutdown_without_window():
     from perspective_meetings.calendar_ui import CalendarPanel
 
     status = Mock()
-    confirm = Mock(return_value=False)
     executor = Mock()
     store = Mock()
     panel = SimpleNamespace(
-        _closed=False, _remote_busy=True, status=status, _confirm_discard=confirm,
+        _closed=False, _remote_busy=True, status=status,
         _icloud_session=("account", "password"), _generation=4,
         _executors={"iCloud": executor}, store=store, _is_dialog=False,
-        _form_values=Mock(return_value=("draft",)), form_baseline=("",), _clear_form=Mock(),
     )
     assert not CalendarPanel.can_leave(panel)
-    confirm.assert_not_called()
     assert "Wait" in status.SetLabel.call_args.args[0]
     panel._remote_busy = False
-    assert not CalendarPanel.can_leave(panel)
-    panel._clear_form.assert_not_called()
-    confirm.return_value = True
+    # Events are edited in a modal dialog, so there is never a draft to discard here.
     assert CalendarPanel.can_leave(panel)
-    panel._clear_form.assert_called_once_with()
     panel._close_session = lambda: CalendarPanel._close_session(panel)
     CalendarPanel.shutdown(panel)
     CalendarPanel.shutdown(panel)
@@ -395,14 +405,11 @@ def test_event_context_capabilities_respect_source_and_known_state():
 
     from perspective_meetings.calendar_ui import _event_context_capabilities
 
-    def capabilities(event, *, busy=False, dirty=False, data_dir="configured"):
-        return _event_context_capabilities(
-            event, data_dir=data_dir, busy=busy, editing_id="local", form_dirty=dirty,
-        )
+    def capabilities(event, *, busy=False, data_dir="configured"):
+        return _event_context_capabilities(event, data_dir=data_dir, busy=busy)
 
     local = {"id": "local", "meeting_link": "https://example.com/meeting"}
     assert capabilities(local) == (True, True)
-    assert capabilities(local, dirty=True) == (True, False)
     assert capabilities(local, busy=True) == (False, True)
     assert capabilities({"id": "other", "meeting_link": ""}) == (True, False)
 
@@ -414,6 +421,10 @@ def test_event_context_capabilities_respect_source_and_known_state():
     assert capabilities(remote("Google", {**google, "recurringEventId": "series"})) == (False, True)
     assert capabilities(remote("Google", {**google, "status": "cancelled"})) == (False, True)
     assert capabilities(remote("Google", google), data_dir=None) == (False, True)
+    conference = {"conferenceData": {"entryPoints": [
+        {"entryPointType": "phone", "uri": "tel:+1-555-0100"},
+        {"entryPointType": "video", "uri": "https://meet.google.com/abc-defg-hij"}]}}
+    assert capabilities(remote("Google", conference)) == (True, True)
     assert capabilities(remote("iCloud", {})) == (True, False)
     assert capabilities(remote("iCloud", {"read_only": True})) == (False, False)
     outlook = {"isOnlineMeeting": True, "isCancelled": False,
@@ -425,159 +436,146 @@ def test_event_context_capabilities_respect_source_and_known_state():
     assert capabilities(remote("Unknown", google)) == (False, False)
 
 
-def test_agenda_context_menu_keyboard_mouse_and_capabilities(monkeypatch):
+def _menu_rows(menu):
+    """Snapshot a menu (popup menus are destroyed after they close)."""
     from types import SimpleNamespace
 
+    rows = {}
+    for item in menu.GetMenuItems():
+        if item.IsSeparator():
+            continue
+        submenu = item.GetSubMenu()
+        rows.setdefault(item.GetItemLabelText(), SimpleNamespace(
+            enabled=item.IsEnabled(), id=item.GetId(),
+            submenu=None if submenu is None else [
+                (entry.GetItemLabelText(), entry.IsChecked()) for entry in submenu.GetMenuItems()]))
+        if submenu is not None:
+            # Go, View and Accounts and data are submenus; list their items too.
+            for label, row in _menu_rows(submenu).items():
+                rows.setdefault(label, row)
+    return rows
+
+
+def _built(dialog):
+    menu = dialog._build_actions_menu()
+    try:
+        return _menu_rows(menu)
+    finally:
+        menu.Destroy()
+
+
+def test_event_actions_menu_is_shared_grouped_and_tracks_state(tmp_path, monkeypatch):
     import wx
 
-    from perspective_meetings.calendar_ui import CalendarPanel
+    from perspective_meetings import features
+    from perspective_meetings.calendar_sources import AgendaItem
+    from perspective_meetings.calendar_store import CalendarStore
+    from perspective_meetings.calendar_ui import CalendarDialog
 
-    class Button:
-        def __init__(self, *, shown=True, enabled=True):
-            self.shown = shown
-            self.enabled = enabled
-
-        def IsShown(self):
-            return self.shown
-
-        def IsEnabled(self):
-            return self.enabled
-
-    class Menu:
-        def __init__(self):
-            self.items = {}
-            self.submenus = {}
-            self.destroyed = False
-
-        def Append(self, _id, label):
-            item = SimpleNamespace(enabled=None, handler=None, checked=False)
-            item.Enable = lambda enabled: setattr(item, "enabled", enabled)
-            item.Check = lambda checked: setattr(item, "checked", checked)
-            self.items[label] = item
-            return item
-
-        AppendRadioItem = Append
-
-        def AppendSubMenu(self, submenu, label):
-            self.submenus[label] = submenu
-
-        def AppendSeparator(self):
-            pass
-
-        def Bind(self, _event, handler, item):
-            item.handler = handler
-
-        def Destroy(self):
-            self.destroyed = True
-
-    class Choice(Button):
-        def __init__(self, values):
-            super().__init__()
-            self.values = values
-            self.selection = 0
-
-        def GetCount(self):
-            return len(self.values)
-
-        def GetString(self, index):
-            return self.values[index]
-
-        def GetSelection(self):
-            return self.selection
-
-        def SetSelection(self, index):
-            self.selection = index
-
-    class Agenda:
-        def __init__(self):
-            self.selection = 0
-            self.menus = []
-
-        def GetSelection(self):
-            return self.selection
-
-        def SetSelection(self, selection):
-            self.selection = selection
-
-        def ScreenToClient(self, position):
-            return position
-
-        def HitTest(self, _position):
-            return 1, 0
-
-        def GetItemRect(self, index):
-            assert index == self.selection
-            return SimpleNamespace(x=4, y=10, height=20)
-
-        def PopupMenu(self, menu, position):
-            self.menus.append((menu, position))
-
-    monkeypatch.setattr(wx, "Menu", Menu)
-    agenda = Agenda()
-    panel = SimpleNamespace(
-        agenda=agenda, events=[{"id": "1", "meeting_link": "https://example.com/meeting"},
-                               {"id": "2", "meeting_link": ""}],
-        _remote_busy=False, data_dir="configured", editing_id=None,
-    )
-    button_names = [
-        "new", "details", "edit", "delete", "join", "save", "previous", "next", "today",
-        "go_to_date", "search", "recurring", "refresh", "columns", "backup", "restore",
-        "google_settings", "google_review", "google_sync", "outlook_sync",
-    ]
-    for name in button_names:
-        setattr(panel, name + "_button", Button())
-    panel.google_settings_button.shown = False
-    panel.outlook_sync_button.enabled = False
-    handler_names = [
-        "new", "details", "edit", "delete", "join", "save", "previous", "next", "today",
-        "go_to_date", "previous_event", "next_event", "search_events", "recurring_events",
-        "refresh", "columns", "backup", "restore", "google_settings", "google_review",
-        "google_title_sync", "outlook_sync",
-    ]
+    monkeypatch.setattr(features, "SHOW_GOOGLE_INTEGRATIONS", True)
+    monkeypatch.setattr(features, "SHOW_REMOTE_CALENDARS", True)
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    today = date.today()
+    store.add_event("Linked", today.isoformat(), "09:00", "10:00",
+                    meeting_link="https://example.com/meeting")
+    store.add_event("Plain", today.isoformat(), "11:00", "12:00")
+    monkeypatch.setattr(CalendarDialog, "_load_remote",
+                        staticmethod(lambda *_args: pytest.fail("no remote loads")))
+    dialog = CalendarDialog(None, store, data_dir=tmp_path,
+                            meeting_database=tmp_path / "calendar.sqlite3")
+    popups = []
+    monkeypatch.setattr(dialog.agenda, "PopupMenu",
+                        lambda menu, position: popups.append(
+                            ("agenda", _menu_rows(menu), (position.x, position.y))))
+    monkeypatch.setattr(dialog.actions_button, "PopupMenu",
+                        lambda menu, position: popups.append(("button", _menu_rows(menu), None)))
+    monkeypatch.setattr(dialog.details, "PopupMenu",
+                        lambda menu, position: popups.append(("details", _menu_rows(menu), None)))
     calls = []
-    for name in handler_names:
-        setattr(panel, "on_" + name, lambda _event, name=name: calls.append(name))
-    for name in ("view_choice", "jump_choice", "source_choice", "sort_choice", "sort_direction"):
-        setattr(panel, name, Choice(["First", "Second"]))
-    for name in ("view_choice", "source_choice", "sort_choice"):
-        setattr(panel, "on_" + name, lambda _event, name=name: calls.append(name))
-    panel._select_context_choice = lambda choice, index, handler: (
-        CalendarPanel._select_context_choice(panel, choice, index, handler)
-    )
-
-    event = SimpleNamespace(GetPosition=lambda: wx.DefaultPosition)
-    CalendarPanel.on_agenda_context(panel, event)
-    menu, position = agenda.menus[-1]
-    assert agenda.selection == 0
-    assert (position.x, position.y) == (4, 30)
-    assert menu.items["Join selected event"].enabled
-    assert not menu.items["Outlook event sync..."].enabled
-    assert "Google connection..." not in menu.items
-    menu.items["Delete selected"].handler(None)
-    assert calls == ["delete"]
-    source = menu.submenus["Calendar source"]
-    assert source.items["First"].checked
-    source.items["Second"].handler(None)
-    assert panel.source_choice.GetSelection() == 1
-    assert calls == ["delete", "source_choice"]
-    assert menu.destroyed
-
-    panel._remote_busy = True
-    panel.edit_button.enabled = panel.delete_button.enabled = False
-    event.GetPosition = lambda: wx.Point(20, 40)
-    CalendarPanel.on_agenda_context(panel, event)
-    menu, position = agenda.menus[-1]
-    assert agenda.selection == 1
-    assert (position.x, position.y) == (20, 40)
-    assert not menu.items["Edit selected"].enabled
-    assert not menu.items["Delete selected"].enabled
-    assert not menu.items["Join selected event"].enabled
-    assert not menu.items["Review Google write..."].enabled
-
-    agenda.selection = wx.NOT_FOUND
-    CalendarPanel.on_agenda_context(panel, None)
-    menu, position = agenda.menus[-1]
-    assert not menu.items["Event details..."].enabled
-    assert not menu.items["Join selected event"].enabled
-    assert menu.items["New event"].enabled
-    assert (position.x, position.y) == (0, 0)
+    try:
+        # Groups appear in the spec's order, separated once each.
+        groups = []
+        for group, _label, _handler, _enabled, visible in dialog._event_actions():
+            if visible and (not groups or groups[-1] != group):
+                groups.append(group)
+        assert groups == ["Event", "Go", "View", "Accounts and data"]
+        # Shift+F10 / Applications key: no selection yet.
+        dialog.on_actions_menu(wx.ContextMenuEvent(wx.wxEVT_CONTEXT_MENU, pos=wx.DefaultPosition),
+                               dialog.agenda)
+        where, rows, position = popups[-1]
+        assert where == "agenda" and position == (0, 0)
+        for label in ("Open details", "Edit event...", "Delete event...", "Join meeting"):
+            assert not rows[label].enabled, label
+        assert rows["New event..."].enabled
+        for label in ("Jump by", "Calendar view", "Calendar source", "Sort by", "Sort order"):
+            assert rows[label].submenu is not None, label
+        assert "Show date" not in rows and "Save event" not in rows
+        # The button opens the same menu.
+        dialog.agenda.SetSelection(0)
+        dialog.on_actions_menu(None, dialog.actions_button)
+        where, rows, _ = popups[-1]
+        assert where == "button"
+        for label in ("Open details", "Edit event...", "Delete event...", "Join meeting"):
+            assert rows[label].enabled, label
+        assert rows["Google connection..."].enabled
+        assert rows["Outlook event sync..."].enabled
+        dialog.agenda.SetSelection(1)
+        assert not _built(dialog)["Join meeting"].enabled
+        # Busy remote work disables changes and account actions, not reading.
+        dialog._remote_busy = True
+        rows = _built(dialog)
+        for label in ("Edit event...", "Delete event...", "Google connection...",
+                      "Review Google write...", "Outlook event sync...",
+                      "Restore local calendar..."):
+            assert not rows[label].enabled, label
+        assert rows["Open details"].enabled
+        dialog._remote_busy = False
+        # Read-only remote rows: open details yes, edit or delete no.
+        dialog._remote_items["Google"] = [AgendaItem(
+            "Google", "g", "Series", today, today + timedelta(days=1),
+            {"recurringEventId": "s"})]
+        dialog.source_choice.SetStringSelection("Google")
+        dialog._render_agenda()
+        dialog.agenda.SetSelection(0)
+        rows = _built(dialog)
+        assert rows["Open details"].enabled
+        assert not rows["Edit event..."].enabled
+        # Radio submenus apply immediately and reflect the current values.
+        dialog.source_choice.SetStringSelection("Local")
+        dialog.on_source_choice(None)
+        submenu = _built(dialog)["Jump by"].submenu
+        assert [label for label, _checked in submenu] == [
+            "Current view", "Day", "Week", "Month", "Year", "Event"]
+        assert submenu[0][1] and not any(checked for _label, checked in submenu[1:])
+        labels, checked, select = dialog._choice_submenu("jump")
+        select(labels.index("Week"))
+        assert dialog.jump_unit == "Week" and "week" in dialog.status.GetValue()
+        _labels, _checked, select = dialog._choice_submenu("order")
+        select(1)
+        assert dialog.view_preferences["descending"]
+        labels, _checked, select = dialog._choice_submenu("view")
+        select(labels.index("Agenda"))
+        assert dialog.view_mode == "Agenda"
+        # Each row is wired to its handler. (Processing a menu event on a detached
+        # popup menu corrupts the heap on MSW, so call the table's handler instead.)
+        monkeypatch.setattr(dialog, "on_backup", lambda _event: calls.append("backup"))
+        handler = next(handler for _group, label, handler, _enabled, _visible
+                       in dialog._event_actions() if label == "Back up local calendar...")
+        handler(None)
+        assert calls == ["backup"]
+        # Details lines add line items, including Join and Copy for the link line.
+        dialog.agenda.SetSelection(next(index for index, event in enumerate(dialog.events)
+                                        if event.get("title") == "Linked"))
+        dialog.on_details(None)
+        link_row = next(row for row in range(dialog.details.GetItemCount())
+                        if dialog.details.GetItemText(row).startswith("Meeting link"))
+        dialog.details.Select(link_row)
+        dialog.on_actions_menu(None, dialog.details)
+        where, rows, _ = popups[-1]
+        assert where == "details"
+        assert {"Join meeting", "Copy link", "Copy line", "Open details"} <= set(rows)
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app

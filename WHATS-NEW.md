@@ -1,4 +1,49 @@
-# What's new in Perspective Meetings for Windows 2.0.0
+# What's new in Perspective Meetings for Windows
+
+## Next release (in development)
+
+iCloud Contacts now separates reading from editing. Arrow through the contact
+list without loading anything, then press Enter to open a contact and read its
+details one line at a time; Ctrl+C copies a value. Press F2, or Enter on a
+detail, to edit. The editor is a single page of sections instead of tabs. Each
+email, phone or address says which one it is, such as "Work email 1 of 2",
+with its own Label and Remove buttons. Ctrl+S reviews and saves; Escape
+cancels. Less common actions are in Contact actions or the Applications key.
+
+Contacts also opens faster and no longer freezes the window. You can search,
+browse and change address book while iCloud is still loading.
+
+In Events, the view, source, iCloud calendar and sort choices preview as you
+arrow and apply when you press Enter, so arrowing no longer reloads the
+calendar. Escape keeps the previous value.
+
+Messages are spoken by NVDA or JAWS without moving focus when the app can reach
+the screen reader; F6 still reads the status.
+
+## Windows 2.1.0
+
+Perspective Meetings 2.1.0 turns more of the work around meetings into simple,
+intentional actions.
+
+Paste a complete Zoom or Microsoft Teams invitation to preview its title,
+meeting links and a single occurrence. The app can also recognize a full
+invitation or a supported meeting link on the clipboard when you return to a
+new-meeting window. Standalone links remain supported.
+
+iCloud contact editing is easier to scan, with field-type tabs for name,
+organization, email, phone, address, URL, date, related name, note and other
+fields. Repeated entries are shown as separate editable cards with iPhone-style
+labels and custom-label support. You can browse for a photo and the app prepares
+supported image formats for iCloud. A loaded contact can be exported as a
+standard vCard (.vcf) file for sharing or importing into Outlook or another
+contact application.
+
+The iCloud calendar and contact experience includes additional editable
+fields, contact creation and confirmed deletion, supported all-day events,
+expanded agenda editing and an optional verified-session draft after saving a
+meeting.
+
+## Windows 2.0.0 reference
 
 **Your meetings, your calendar, your contacts—where you need them.**
 
@@ -49,8 +94,7 @@ message boxes.
 For private help, **Help > Get Help from Support...** (Ctrl+Alt+F2) prepares an
 email to support@community-access.org in your own mail program. You review and
 send it there; the app sends nothing itself. You can also copy the message for
-webmail. **Help > Report a Problem** opens the public GitHub issue page after
-confirmation.
+webmail.
 
 ## Local calendar and manual transfer
 
@@ -59,8 +103,7 @@ views, schedule a saved meeting, paste links, create overnight or finite
 daily/weekly events, and set reminders. The app must be running and the device
 awake. The calendar works without Outlook or sign-in. Use Ctrl+G to focus the
 date, choose day/week/month/year jumps, and open event details without changing
-the event. Google and Outlook integrations are hidden in this build; no
-background refresh occurs and previously saved connection data is retained.
+the event.
 Use File > Import Meetings or Export Meetings to exchange
 the agreed version 1 JSON format. Files can contain passwords, so keep them
 private. Preview imports before applying them, or export one selected meeting
@@ -103,7 +146,7 @@ sort events, browse recurring series and occurrences, or press Ctrl+F in the
 calendar to search. Create and change supported timed events directly on iCloud.
 New events start with **Custom** duration; choose a 15-, 30-, 45-, 60-, 90- or
 120-minute preset to calculate the end from the start, or enter a custom end.
-The Contacts menu opens contacts independently; browse and edit supported fields
+The View menu opens iCloud Contacts independently; browse and edit supported fields
 on existing contacts, or search by name or email when choosing contacts for a
 new event. Start an iCloud event with a saved meeting link, choose people from
 your iCloud contacts and opt in to sending invitations. You review and confirm
@@ -146,8 +189,8 @@ described in the [user guide](USER-GUIDE.md#run-the-application). See
 [release notes](RELEASE-NOTES.md) for current
 features and limitations.
 
-## Planned, not yet available
+## Future enhancements
 
-Richer settings, configurable reminder sounds, quiet mode and quiet hours, and
-verified Windows Do Not Disturb handling are specified but not implemented.
-See the [planned settings overview](USER-GUIDE.md#planned-settings-and-quiet-controls).
+Notification sounds, quiet mode and Windows Do Not Disturb integration may
+become available in a later release. See the
+[settings roadmap](USER-GUIDE.md#planned-settings-and-quiet-controls).

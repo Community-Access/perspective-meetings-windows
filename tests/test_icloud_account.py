@@ -81,6 +81,14 @@ def test_account_settings_discovers_and_saves_default_calendar(tmp_path, monkeyp
         assert closed == [True]
         assert dialog.calendar_choice.GetItems() == ["No default; choose each time", "Work"]
         dialog.calendar_choice.SetSelection(1)
+        assert dialog.timezone.GetItems()[0] == "America/New_York"
+        assert "America/Denver" in dialog.timezone.GetItems()
+        dialog.timezone.SetValue("Den")
+        event = wx.CommandEvent(wx.wxEVT_TEXT, dialog.timezone.GetId())
+        event.SetEventObject(dialog.timezone)
+        dialog.timezone.GetEventHandler().ProcessEvent(event)
+        assert dialog.timezone.GetValue() == "Den"
+        assert "America/Denver" in dialog.timezone.GetItems()
         dialog.timezone.SetValue("America/Denver")
         dialog.on_save(None)
         assert store.load()["default_calendar"] == url

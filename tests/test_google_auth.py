@@ -99,6 +99,28 @@ def test_connect_needs_consent_and_checks_granted_scopes(monkeypatch):
     assert denied.cache.value is None
 
 
+def test_combined_connect_requests_all_scopes_and_rejects_partial_grant(monkeypatch):
+    requested = []
+    monkeypatch.setattr(auth, "_receive_authorization",
+                        lambda client, scopes, *args: requested.append(scopes)
+                        or ("code", "verifier", "redirect"))
+    response = {"access_token": "access", "refresh_token": "refresh",
+                "scope": " ".join(auth.SCOPES), "expires_in": 3600}
+    cache = Cache()
+    authorization = auth.GoogleAuthorization(
+        "client", "secret", cache, combined=True, post=lambda *args: response,
+        verify_identity=lambda *args: "subject")
+    with pytest.raises(auth.GooglePermissionsError):
+        authorization.connect(consent=True)
+    assert cache.value is None
+    assert set(requested[0]) == set(auth.SCOPES) | set(auth.CONTACTS_SCOPES)
+    response["scope"] = " ".join(auth.COMBINED_SCOPES)
+    authorization.connect(consent=True)
+    assert set(cache.value["scopes"]) == set(auth.COMBINED_SCOPES)
+    with pytest.raises(ValueError):
+        auth.GoogleAuthorization("client", "secret", Cache(), read_only=True, combined=True)
+
+
 def test_refresh_persists_rotated_credentials_and_disconnect_clears_on_failure():
     cache = Cache({"client_id": "client", "subject": "verified-subject", "access_token": "expired",
                    "expires_at": time.time() - 10, "refresh_token": "old"})

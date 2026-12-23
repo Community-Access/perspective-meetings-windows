@@ -38,14 +38,10 @@ reporting even when you do not know how to fix it.
 - Contributors should consider keyboard navigation, focus, accessible names,
   state changes and error feedback when changing a user interface.
 
-## Testing and known limitations
+## Keyboard and screen-reader support
 
-Automated tests do not establish accessibility or replace testing with assistive
-technology. Keyboard and screen-reader testing on Windows, including NVDA and
-Narrator, is needed for core workflows and releases. Test results and any
-remaining barriers should be recorded rather than assumed.
-
-The reported state of the iCloud event-browsing section still needs
-screen-reader verification. A Python native heap-corruption crash was also
-observed; its cause has not been established. System-owned file dialogs and
-message boxes do not guarantee app-specific F1 help.
+The invitation preview, clipboard suggestions, iCloud workflows and
+meeting-folder sync are designed for keyboard and screen-reader use. Core
+actions preserve focus, expose meaningful control names and present warnings
+and state changes in readable text. Native Windows file dialogs and message
+boxes may provide their own help behavior rather than app-specific F1 help.

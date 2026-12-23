@@ -103,13 +103,19 @@ class BackupOptionsDialog(wx.Dialog):
 
 
 class RestoreOptionsDialog(wx.Dialog):
-    def __init__(self, parent, *, meetings, local_events):
+    def __init__(self, parent, *, meetings, local_events, meetings_sync_configured=False):
         super().__init__(parent, title="Restore Combined Backup")
         root = wx.BoxSizer(wx.VERTICAL)
+        sync_warning = (
+            " Restoring the meeting library may queue changes that later propagate to the "
+            "shared folder."
+            if meetings and meetings_sync_configured else ""
+        )
         warning = wx.StaticText(
             self, label="Choose the local data to restore. Restoring replaces the entire selected "
                         "library or local calendar. A date-limited calendar backup does not contain "
-                        "events outside its range. iCloud events and contacts are never restored.")
+                        "events outside its range. iCloud events and contacts are never restored."
+                        + sync_warning)
         warning.Wrap(self.FromDIP(520))
         root.Add(warning, 0, wx.ALL | wx.EXPAND, 12)
         self.meetings = wx.CheckBox(self, label="Replace the meeting library")
@@ -127,7 +133,10 @@ class RestoreOptionsDialog(wx.Dialog):
         self.SetSizerAndFit(root)
         self.Bind(wx.EVT_BUTTON, self.on_continue, restore)
         bind_context_help(self, {
-            self.meetings: "Replace all meetings and folders, including Trash, from this backup.",
+            self.meetings: (
+                "Replace all meetings and folders, including Trash, from this backup."
+                + sync_warning
+            ),
             self.local_events: "Replace the entire local calendar with the backed-up date range.",
         }, "Choose local data to replace. This does not restore or change iCloud.",
             title="Restore Backup Help")
@@ -293,7 +302,7 @@ def _read_backup_copy(source, destination, cancelled):
 
 
 def open_restore(parent):
-    from . import combined_backup
+    from . import combined_backup, folder_sync_journal
     from .calendar_store import CalendarStore
 
     with wx.FileDialog(parent, "Choose combined backup",
@@ -320,10 +329,16 @@ def open_restore(parent):
             files = meta["files"]
             meetings = "local/library.sqlite3" in files
             local = "local/calendar.sqlite3" in files
+            meetings_sync_configured = (
+                meetings and folder_sync_journal.configured(parent.library._db)
+            )
             if not meetings and not local:
                 raise ValueError("This backup contains no local data to restore. "
                                  "iCloud data is export-only.")
-            with RestoreOptionsDialog(parent, meetings=meetings, local_events=local) as dialog:
+            with RestoreOptionsDialog(
+                parent, meetings=meetings, local_events=local,
+                meetings_sync_configured=meetings_sync_configured,
+            ) as dialog:
                 if dialog.ShowModal() != wx.ID_OK:
                     return
                 options = dialog.options
@@ -339,6 +354,10 @@ def open_restore(parent):
                        "Current data will be lost, including events outside a date-limited backup. "
                        "Back up current data first. iCloud will not be changed. "
                        "If one of multiple restores fails, the other may already be applied.")
+            if options["meetings"] and meetings_sync_configured:
+                warning += (
+                    " Meeting changes will be queued and may later propagate to the shared folder."
+                )
             if wx.MessageBox(warning, "Confirm Local Restore",
                              wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, parent) != wx.YES:
                 return

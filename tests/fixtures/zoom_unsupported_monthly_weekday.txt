@@ -1,0 +1,8 @@
+Example Host is inviting you to a scheduled Zoom meeting.
+
+Topic: Board Meeting
+Time: Jan 5, 2027 06:00 PM Arizona
+        Every month on the First Tue, 6 occurrence(s)
+
+Join Zoom Meeting
+https://zoom.us/j/85555555555?pwd=SECRETPWD.5

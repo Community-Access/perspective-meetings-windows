@@ -8,9 +8,10 @@ import pytest
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows wx dialog")
 wx = pytest.importorskip("wx")
 
+from perspective_meetings import google_agenda_ui as ui
 from perspective_meetings.context_help import context_help_for
 from perspective_meetings.google_agenda import GoogleAgendaError
-from perspective_meetings import google_agenda_ui as ui
+from perspective_meetings.google_auth import GoogleAuthError
 
 
 @pytest.fixture
@@ -40,35 +41,30 @@ def finish(dialog):
     dialog._on_timer(None)
 
 
-def test_write_consent_selection_replacement_and_help(app, monkeypatch):
+def test_write_selection_replacement_and_help(app, monkeypatch):
     enrollment = Enrollment()
     calls, prompts = [], []
 
-    def authorize(path, client_id, secret, **kwargs):
-        calls.append((threading.get_ident(), path, client_id, secret, kwargs))
+    def authorize(path, **kwargs):
+        calls.append((threading.get_ident(), path, kwargs))
         return enrollment
 
-    monkeypatch.setattr(ui, "authorize_google", authorize)
+    monkeypatch.setattr(ui, "enroll_shared_google", authorize)
     monkeypatch.setattr(wx, "MessageBox", lambda message, *args: prompts.append(message) or wx.YES)
     dialog = ui.GoogleAgendaDialog(None, Path("synthetic-data"))
     try:
-        for control in (dialog.client_id, dialog.client_secret, dialog.mode,
+        for control in (dialog.mode,
                         dialog.connect_button, dialog.calendar_choice, dialog.save_button,
                         dialog.view_button, dialog.disconnect_button, dialog.cancel_button,
                         dialog.close_button):
             assert context_help_for(dialog, control)
         assert not calls
-        dialog.client_id.SetValue("client")
-        dialog.client_secret.SetValue("secret")
         dialog.mode.SetSelection(1)
         dialog.on_connect(None)
         finish(dialog)
         assert calls[0][0] != threading.get_ident()
         assert calls[0][1] == Path("synthetic-data") / "google-agenda-account.dat"
-        assert calls[0][4]["consent"] is True
-        assert calls[0][4]["write_access"] and calls[0][4]["write_consent"]
-        assert "all calendars" in prompts[0]
-        assert not dialog.client_secret.GetValue()
+        assert calls[0][2]["write_access"]
         assert dialog.calendar_choice.GetSelection() == wx.NOT_FOUND
         dialog.calendar_choice.SetSelection(0)
         dialog.on_save(None)
@@ -79,31 +75,28 @@ def test_write_consent_selection_replacement_and_help(app, monkeypatch):
         finish(dialog)
         assert enrollment.calls[0][0] != threading.get_ident()
         assert enrollment.calls[0][1:] == ("writer", {"confirmed": True, "replace_existing": True})
-        assert "account" in prompts[1].lower() and "replace" in prompts[2].lower()
+        assert "account" in prompts[0].lower() and "replace" in prompts[1].lower()
         assert dialog._enrollment is None
     finally:
         dialog.on_close(None)
         app.ProcessPendingEvents()
 
 
-def test_read_only_no_replace_and_declined_consent(app, monkeypatch):
+def test_read_only_no_replace_and_declined_selection(app, monkeypatch):
     enrollment = Enrollment()
     calls = []
-    monkeypatch.setattr(ui, "authorize_google", lambda *args, **kwargs:
+    monkeypatch.setattr(ui, "enroll_shared_google", lambda *args, **kwargs:
                         calls.append(kwargs) or enrollment)
-    answers = iter([wx.NO, wx.YES, wx.YES, wx.NO])
+    answers = iter([wx.NO, wx.YES, wx.NO])
     monkeypatch.setattr(wx, "MessageBox", lambda *args: next(answers))
     dialog = ui.GoogleAgendaDialog(None, "synthetic-data")
     try:
-        dialog.client_id.SetValue("client")
-        dialog.client_secret.SetValue("secret")
-        dialog.on_connect(None)
-        assert not calls and dialog._future is None
         dialog.on_connect(None)
         finish(dialog)
         assert calls[0]["write_access"] is False
-        assert calls[0]["write_consent"] is False
         dialog.calendar_choice.SetSelection(0)
+        dialog.on_save(None)
+        assert not enrollment.calls
         dialog.on_save(None)
         finish(dialog)
         assert enrollment.calls[0][1:] == ("reader", {"confirmed": True, "replace_existing": False})
@@ -122,12 +115,10 @@ def test_cancel_discards_sign_in_and_close_cancels_worker(app, monkeypatch):
         observed.append(cancel_event.is_set())
         return Enrollment()
 
-    monkeypatch.setattr(ui, "authorize_google", authorize)
+    monkeypatch.setattr(ui, "enroll_shared_google", authorize)
     monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.YES)
     dialog = ui.GoogleAgendaDialog(None, "synthetic-data")
     try:
-        dialog.client_id.SetValue("client")
-        dialog.client_secret.SetValue("secret")
         dialog.on_connect(None)
         assert started.wait(5)
         dialog.on_cancel(None)
@@ -192,12 +183,10 @@ def test_cannot_close_during_save(app, monkeypatch):
         return SimpleNamespace()
 
     enrollment.select = save
-    monkeypatch.setattr(ui, "authorize_google", lambda *args, **kwargs: enrollment)
+    monkeypatch.setattr(ui, "enroll_shared_google", lambda *args, **kwargs: enrollment)
     monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.YES)
     dialog = ui.GoogleAgendaDialog(None, "synthetic-data")
     try:
-        dialog.client_id.SetValue("client")
-        dialog.client_secret.SetValue("secret")
         dialog.on_connect(None)
         finish(dialog)
         dialog.calendar_choice.SetSelection(0)
@@ -224,12 +213,10 @@ def test_close_requests_cancellation_and_drops_worker_result(app, monkeypatch):
         observed.append(cancel_event.is_set())
         return Enrollment()
 
-    monkeypatch.setattr(ui, "authorize_google", authorize)
+    monkeypatch.setattr(ui, "enroll_shared_google", authorize)
     monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.YES)
     dialog = ui.GoogleAgendaDialog(None, "synthetic-data")
     try:
-        dialog.client_id.SetValue("client")
-        dialog.client_secret.SetValue("secret")
         dialog.on_connect(None)
         assert started.wait(5)
         future = dialog._future
@@ -265,5 +252,96 @@ def test_disconnect_success_and_decline(app, monkeypatch):
         assert "removed" in dialog.status.GetLabel()
         assert "permission remains" in dialog.status.GetLabel()
     finally:
+        dialog.on_close(None)
+        app.ProcessPendingEvents()
+
+
+def test_mode_change_clears_selection_and_missing_grant_is_safe(app, monkeypatch):
+    monkeypatch.setattr(ui, "enroll_shared_google", lambda *args, **kwargs: Enrollment())
+    dialog = ui.GoogleAgendaDialog(None, "synthetic-data")
+    try:
+        dialog.on_connect(None)
+        finish(dialog)
+        dialog.calendar_choice.SetSelection(0)
+        dialog.mode.SetSelection(1)
+        dialog.on_mode(None)
+        assert dialog._enrollment is None and not dialog.save_button.IsEnabled()
+        monkeypatch.setattr(ui, "enroll_shared_google", lambda *args, **kwargs: (
+            _ for _ in ()).throw(GoogleAuthError("private-token")))
+        dialog.on_connect(None)
+        finish(dialog)
+        assert "permission" in dialog.status.GetLabel()
+        assert "private-token" not in dialog.status.GetLabel()
+    finally:
+        dialog.on_close(None)
+        app.ProcessPendingEvents()
+
+
+def test_beta_disabled_while_enrollment_dialog_is_open(app, monkeypatch):
+    allowed = [True]
+    enrollment = Enrollment()
+    monkeypatch.setattr(ui, "enroll_shared_google", lambda *args, **kwargs: enrollment)
+    dialog = ui.GoogleAgendaDialog(None, "synthetic-data", enabled=lambda: allowed[0])
+    try:
+        dialog.on_connect(None)
+        finish(dialog)
+        dialog.calendar_choice.SetSelection(0)
+        allowed[0] = False
+        dialog.on_save(None)
+        assert not enrollment.calls and dialog._enrollment is None
+        assert "disabled" in dialog.status.GetLabel()
+        assert not dialog.connect_button.IsEnabled()
+        dialog.on_connect(None)
+        assert dialog._future is None
+    finally:
+        dialog.on_close(None)
+        app.ProcessPendingEvents()
+
+
+def test_beta_disabled_during_calendar_confirmation_cannot_save(app, monkeypatch):
+    allowed = [True]
+    enrollment = Enrollment()
+    monkeypatch.setattr(ui, "enroll_shared_google", lambda *args, **kwargs: enrollment)
+
+    def confirm(*args):
+        allowed[0] = False
+        return wx.YES
+
+    monkeypatch.setattr(wx, "MessageBox", confirm)
+    dialog = ui.GoogleAgendaDialog(None, "synthetic-data", enabled=lambda: allowed[0])
+    try:
+        dialog.on_connect(None)
+        finish(dialog)
+        dialog.calendar_choice.SetSelection(0)
+        dialog.on_save(None)
+        assert not enrollment.calls and dialog._future is None
+        assert "disabled" in dialog.status.GetLabel()
+    finally:
+        dialog.on_close(None)
+        app.ProcessPendingEvents()
+
+
+def test_beta_disabled_while_listing_discards_result(app, monkeypatch):
+    allowed = [True]
+    started, release = threading.Event(), threading.Event()
+
+    def list_calendars(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return Enrollment()
+
+    monkeypatch.setattr(ui, "enroll_shared_google", list_calendars)
+    dialog = ui.GoogleAgendaDialog(None, "synthetic-data", enabled=lambda: allowed[0])
+    try:
+        dialog.on_connect(None)
+        assert started.wait(5)
+        allowed[0] = False
+        release.set()
+        finish(dialog)
+        assert dialog._enrollment is None
+        assert dialog.calendar_choice.GetCount() == 0
+        assert "disabled" in dialog.status.GetLabel()
+    finally:
+        release.set()
         dialog.on_close(None)
         app.ProcessPendingEvents()

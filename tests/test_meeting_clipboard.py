@@ -137,6 +137,18 @@ def test_opt_in_pastes_empty_field_and_asks_before_replacing(workflow):
     assert dialog.url.GetValue() != clipboard.text
 
 
+@pytest.mark.parametrize("auto_paste", [False, True])
+def test_standalone_sovereign_teams_link_keeps_existing_clipboard_behavior(
+        workflow, monkeypatch, auto_paste):
+    dialog, clipboard, callbacks, _ = workflow
+    clipboard.text = "https://teams.microsoft.us/meet/123?p=private%2Btoken"
+    dialog.parent_frame.preferences = Preferences(auto_paste_clipboard_links=auto_paste)
+    monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kwargs: wx.YES)
+    returned(dialog, callbacks)
+    assert dialog.url.GetValue() == clipboard.text
+    assert dialog.provider.GetValue() == "Microsoft Teams"
+
+
 def test_clipboard_auto_paste_preference_can_be_saved_and_reopened(tmp_path):
     app = wx.GetApp() or wx.App(False)
     window = MainFrame(Library(":memory:"), database_path=tmp_path / "meetings.sqlite3")

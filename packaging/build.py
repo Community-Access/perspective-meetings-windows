@@ -16,6 +16,24 @@ PACKAGING = Path(__file__).resolve().parent
 DOCUMENTATION = WINDOWS if (WINDOWS / "USER-GUIDE.md").is_file() else WINDOWS.parent / "docs" / "windows"
 NAME = "Perspective Meetings"
 MARKER = "perspective-meetings.portable"
+# Screen-reader speech bridges (speech.py). Their wheels carry the reader client
+# DLLs, so nothing is added to assets by hand.
+SPEECH_MODULES = ("prism", "accessible_output2", "libloader", "platform_utils", "comtypes")
+SPEECH_DISTRIBUTIONS = ("prismatoid", "accessible_output2", "libloader", "platform-utils",
+                        "comtypes")
+
+
+def add_speech_license_notes(destination):
+    """accessible_output2 ships NVDA's controller client (LGPL-2.1) without its
+    text; Prism ships the same text, so place a copy beside accessible_output2."""
+    prism = importlib.metadata.distribution("prismatoid")
+    lgpl = next((f for f in prism.files or [] if f.name.lower() == "lgpl-2.1.txt"), None)
+    if lgpl is None or not Path(prism.locate_file(lgpl)).is_file():
+        raise RuntimeError("LGPL-2.1 text for the NVDA controller client not found in prismatoid")
+    ao2 = importlib.metadata.distribution("accessible_output2")
+    folder = destination / f"{ao2.metadata['Name']}-{ao2.version}"
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(prism.locate_file(lgpl), folder / "nvdaControllerClient-LGPL-2.1.txt")
 
 
 def copy_documentation(application):
@@ -41,7 +59,8 @@ def require_licenses(destination, analysis_path):
         if isinstance(entry, tuple) and len(entry) >= 3 and isinstance(entry[0], str)
     }
     distribution_map = importlib.metadata.packages_distributions()
-    packages = {"wxPython", "numpy", "PyInstaller", "altgraph", "pyinstaller-hooks-contrib"}
+    packages = {"wxPython", "numpy", "PyInstaller", "altgraph", "pyinstaller-hooks-contrib",
+                *SPEECH_DISTRIBUTIONS}
     packages.update(
         name for module in module_names for name in distribution_map.get(module, [])
     )
@@ -57,7 +76,16 @@ def require_licenses(destination, analysis_path):
             and (".dist-info" in str(f).lower() or str(f).lower().startswith("wx/"))
         ]
         if not licenses:
-            raise RuntimeError(f"No installed license files found for {package}")
+            expression = dist.metadata.get("License-Expression") or dist.metadata.get("License")
+            if expression:
+                package_dir = destination / f"{dist.metadata['Name']}-{dist.version}"
+                package_dir.mkdir(parents=True, exist_ok=True)
+                (package_dir / "LICENSE-SPDX.txt").write_text(
+                    f"{dist.metadata['Name']} {dist.version}\nLicense: {expression}\n",
+                    encoding="utf-8",
+                )
+                continue
+            raise RuntimeError(f"No installed license files or SPDX metadata found for {package}")
         package_dir = destination / f"{dist.metadata['Name']}-{dist.version}"
         for item in licenses:
             source = Path(dist.locate_file(item))
@@ -93,6 +121,9 @@ def main():
            ("caldav", "icalendar", "recurring_ical_events", "vobject", "niquests")):
         parser.error("caldav, icalendar, recurring-ical-events, vobject and niquests "
                      "are required to package iCloud support.")
+    if any(importlib.util.find_spec(name) is None for name in SPEECH_MODULES):
+        parser.error("prismatoid, accessible_output2 (with libloader and platform-utils) and "
+                     "comtypes are required to package screen-reader speech.")
     assets = WINDOWS / "perspective_meetings" / "assets"
     icon = assets / "perspective-meetings.ico"
     if not icon.is_file():
@@ -116,6 +147,7 @@ def main():
         if isinstance(node, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets)
     )
+    prism_native = Path(importlib.metadata.distribution("prismatoid").locate_file("prism/_native"))
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--windowed",
         "--name", NAME, "--icon", str(icon), "--paths", str(WINDOWS),
@@ -123,6 +155,16 @@ def main():
         "--specpath", str(output / "work"), "--collect-all", "tzdata",
         "--collect-submodules", "caldav", "--collect-submodules", "niquests",
         "--collect-submodules", "recurring_ical_events",
+        # Speech bridges, collected as QUILL's builds do: Prism's native library
+        # and cffi module (prism/_native), and accessible_output2's reader DLLs,
+        # which it loads from _MEIPASS/accessible_output2/lib when frozen.
+        "--collect-all", "prism", "--copy-metadata", "prismatoid",
+        "--hidden-import", "_cffi_backend",
+        "--add-binary", f"{prism_native / '_prism_cffi.pyd'};prism/_native",
+        "--collect-all", "accessible_output2",
+        "--collect-submodules", "libloader", "--collect-submodules", "platform_utils",
+        # comtypes, including the UIAutomationCore wrappers in comtypes.gen.
+        "--collect-submodules", "comtypes",
     ]
     for package in ("urllib3", "urllib3_future"):
         if importlib.util.find_spec(package) is not None:
@@ -136,6 +178,7 @@ def main():
     for asset in asset_files:
         shutil.copy2(asset, application / "assets" / asset.name)
     require_licenses(application / "licenses", output / "work" / NAME / "Analysis-00.toc")
+    add_speech_license_notes(application / "licenses")
     copy_documentation(application)
 
     sign_env = os.environ.copy()

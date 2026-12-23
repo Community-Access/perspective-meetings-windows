@@ -1,0 +1,8 @@
+From: Organiser <organiser@example.org>
+Sent: 21 December 2026 09:15
+Subject: Daily Stand-up
+When: Occurs every day effective 13/01/2027 until 22/01/2027 from 08:30 to 08:45 (UTC+01:00) Brussels, Copenhagen, Madrid, Paris.
+
+Microsoft Teams meeting
+Click here to join the meeting <https://teams.microsoft.com/l/meetup-join/19%3ameeting_SAMPLE2%40thread.v2/0?context=%7b%22Tid%22%3a%22SECRET%22%7d>
+Passcode: SECRET

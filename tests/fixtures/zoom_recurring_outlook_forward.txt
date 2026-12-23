@@ -1,0 +1,44 @@
+From: Organizer <organizer@example.org> 
+Sent: Sunday, December 20, 2026 2:13 PM
+To: Person One <one@example.org>; Person Two <two@example.org>
+Subject: Chat Admins Meeting
+
+IT Admin is inviting you to a scheduled Zoom meeting.
+
+Topic: BITS Chat Discussion
+Time: Dec 20, 2026 04:00 PM Eastern Time (US and Canada)
+        Every day, 365 occurrence(s)
+Please download and import the following iCalendar (.ics) files to your calendar system.
+Daily: https://us06web.zoom.us/meeting/tZ0AAAAAAAAAAAAAAAAAAAAAAAAAAAAA/ics?icsToken=TOKEN123&meetingMasterEventId=MASTER123
+
+Join Zoom Meeting
+https://us06web.zoom.us/j/81234567890?pwd=SECRETPWD.1
+
+Join and take notes
+https://us06web.zoom.us/j/81234567890?pwd=SECRETPWD.1&mynotes=on
+
+View meeting insights
+https://us06web.zoom.us/launch/edl?muid=00000000-0000-0000-0000-000000000000
+
+Meeting ID: 812 3456 7890
+Passcode: 111111
+
+---
+
+One tap mobile
++13125550100,,81234567890#,,,,*111111# US (Chicago)
++16465550100,,81234567890#,,,,*111111# US (New York)
+
+
+---
+
+Join by SIP
+• 81234567890@zoomcrc.com
+
+Join instructions
+https://us06web.zoom.us/meetings/81234567890/invitations?signature=SIGNATURE123
+
+
+Organizer Name
+Example Organization
+Email: organizer@example.org

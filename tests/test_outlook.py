@@ -519,6 +519,10 @@ def test_pagination_dedup_order_and_boundaries(connected):
     assert all(call[1]["allow_redirects"] is False for call in http.calls)
     assert http.calls[0][1]["headers"]["Prefer"] == 'outlook.timezone="UTC"'
     assert "isOnlineMeeting,onlineMeeting" in http.calls[0][1]["params"]["$select"]
+    # The agenda's read-only details list shows notes, attendees and the organiser's zone.
+    selected = set(http.calls[0][1]["params"]["$select"].split(","))
+    assert {"bodyPreview", "attendees", "originalStartTimeZone",
+            "type", "isOrganizer", "recurrence"} <= selected
 
 
 @pytest.mark.parametrize("changes", [

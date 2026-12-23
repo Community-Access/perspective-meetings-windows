@@ -125,7 +125,7 @@ class CalendarSearchDialog(wx.Dialog):
             self.query: "Enter text to match without regard to case in titles, descriptions, "
                         "or participants. Local events do not store descriptions or participants.",
             self.source: "Choose the current supported source or Local and iCloud. "
-                         "Google, Outlook, and All cannot be searched here.",
+                         "Only Local, iCloud, and Combined can be searched here.",
             self.start: "Enter the inclusive first event start date using the displayed date format.",
             self.end: "Enter the inclusive last event start date. Long searches can be truncated.",
             self.search_button: "Search the selected sources without changing any events. "

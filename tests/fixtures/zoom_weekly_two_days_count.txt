@@ -1,0 +1,13 @@
+Example Host is inviting you to a scheduled Zoom meeting.
+
+Topic: Weekly Planning
+Time: Jan 4, 2027 09:00 AM Pacific Time (US and Canada)
+        Every week on Mon, Wed, 10 occurrence(s)
+Please download and import the following iCalendar (.ics) files to your calendar system.
+Weekly: https://us06web.zoom.us/meeting/tZ0BBBBBBBBBBBBBBBBBBBBBBBBBBBBB/ics?icsToken=TOKEN456
+
+Join Zoom Meeting
+https://us06web.zoom.us/j/82222222222?pwd=SECRETPWD.2
+
+Meeting ID: 822 2222 2222
+Passcode: 222222

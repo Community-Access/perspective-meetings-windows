@@ -10,6 +10,17 @@ from perspective_meetings.calendar_sources import adjacent_item, local_item
 from perspective_meetings.icloud_calendar import ICloudConflict, ICloudError
 
 
+@pytest.fixture(autouse=True)
+def spoken(monkeypatch):
+    """Record calendar announcements instead of speaking them aloud."""
+    from perspective_meetings import calendar_ui
+
+    messages = []
+    monkeypatch.setattr(calendar_ui, "announce",
+                        lambda text, *_args, **_kwargs: messages.append(text))
+    return messages
+
+
 def event(uid, recurrence=""):
     data = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n"
             f"UID:{uid}\r\nSUMMARY:Title\r\n"
@@ -87,16 +98,15 @@ def test_calendar_selector_filters_cached_icloud_events_and_keeps_local(tmp_path
         dialog.source_choice.SetStringSelection("Combined")
         dialog._set_icloud_calendars([(urls[0], "Work"), (urls[1], "Empty"), (urls[2], "Work")])
         dialog._show_source_status()
-        assert dialog.icloud_calendar_choice.IsEnabled()
+        # Shown only for iCloud sources (not merely disabled), with its label.
+        assert dialog.icloud_calendar_choice.IsShown() and dialog.icloud_calendar_label.IsShown()
         assert dialog.icloud_calendar_choice.GetItems() == [
             "All iCloud calendars", "Empty", "Work (1)", "Work (2)"]
-        dialog.title_input.SetValue("Unsaved draft")
         monkeypatch.setattr(dialog, "refresh_agenda", lambda *_args, **_kwargs: pytest.fail("reloaded"))
         dialog.icloud_calendar_choice.SetStringSelection("Work (2)")
         dialog.on_icloud_calendar_choice(None)
         assert {event["id"] for event in dialog.events} == {
             "second", next(event["id"] for event in dialog._local_events)}
-        assert dialog.title_input.GetValue() == "Unsaved draft"
         seen = []
         monkeypatch.setattr(calendar_ui, "adjacent_item",
                             lambda items, *_args: seen.extend(items))
@@ -106,6 +116,10 @@ def test_calendar_selector_filters_cached_icloud_events_and_keeps_local(tmp_path
         assert dialog._icloud_calendar_filter == urls[2]
         assert dialog._set_icloud_calendars([(urls[0], "Work")])
         assert dialog._icloud_calendar_filter is None
+        dialog.source_choice.SetStringSelection("Local")
+        dialog._show_source_status()
+        assert not dialog.icloud_calendar_choice.IsShown()
+        assert not dialog.icloud_calendar_label.IsShown()
     finally:
         dialog.Destroy()
         store.close()
@@ -125,7 +139,7 @@ def test_change_rechecks_version_before_mutation_and_closes(monkeypatch):
 
     monkeypatch.setattr(icloud_agenda, "_connect", connect)
     monkeypatch.setattr(icloud_agenda.cloud, "list_events", lambda _: [remote])
-    monkeypatch.setattr(icloud_agenda.cloud, "load_event", lambda _: {"version": '"new"'})
+    monkeypatch.setattr(icloud_agenda.cloud, "load_event", lambda _, **_kwargs: {"version": '"new"'})
     monkeypatch.setattr(icloud_agenda.cloud, "delete_event", lambda *_: pytest.fail("deleted"))
     raw = {"calendar_url": str(calendar.url), "event_url": str(remote.url)}
     with pytest.raises(ICloudConflict):
@@ -143,13 +157,69 @@ def test_delete_uses_original_calendar_and_conditional_version(monkeypatch):
     monkeypatch.setattr(icloud_agenda, "_connect", lambda _: (client, None, calendars))
     monkeypatch.setattr(icloud_agenda.cloud, "list_events",
                         lambda cal: [remote] if cal is calendars[1] else [])
-    monkeypatch.setattr(icloud_agenda.cloud, "load_event", lambda _: {"version": '"v1"'})
+    monkeypatch.setattr(icloud_agenda.cloud, "load_event", lambda _, **_kwargs: {"version": '"v1"'})
     monkeypatch.setattr(icloud_agenda.cloud, "delete_event",
                         lambda obj, version: called.append((obj, version)))
     raw = {"calendar_url": str(calendars[1].url), "event_url": str(remote.url)}
     icloud_agenda.change(None, raw, {"version": '"v1"'}, delete=True)
     assert called == [(remote, '"v1"')]
     assert client.closed
+
+
+def test_edit_all_day_fields_preserves_schedule_and_checks_version(monkeypatch):
+    client = SimpleNamespace(close=lambda: None)
+    calendar = SimpleNamespace(url="https://caldav.icloud.com/cal/")
+    remote = event("one")
+    current = {"version": '"v1"', "title": "Original", "start": "2026-12-12",
+               "end": "2026-12-14", "zone": "", "repeat": "None",
+               "interval": "1", "count": "1", "all_day": True}
+    calls = []
+    monkeypatch.setattr(icloud_agenda, "_connect", lambda _: (client, None, [calendar]))
+    monkeypatch.setattr(icloud_agenda.cloud, "list_events", lambda _: [remote])
+    monkeypatch.setattr(icloud_agenda.cloud, "load_event",
+                        lambda _, **kwargs: current if kwargs == {"allow_all_day": True} else None)
+    monkeypatch.setattr(icloud_agenda.cloud, "update_event",
+                        lambda *args, **kwargs: calls.append((args, kwargs)))
+    raw = {"calendar_url": str(calendar.url), "event_url": str(remote.url)}
+    icloud_agenda.change(None, raw, current, fields={"location": "Room 2"})
+    assert calls[0][0][:2] == (remote, '"v1"')
+    assert "DTEND;VALUE=DATE:20261214" in calls[0][0][2]
+    assert calls[0][1] == {"fields": {"location": "Room 2"}, "schedule_changed": False,
+                           "title_changed": False, "recurrence_changed": False}
+    schedule = {key: current[key] for key in ("start", "end", "zone", "repeat", "interval", "count")}
+    schedule["end"] = "2026-12-15"
+    icloud_agenda.change(None, raw, current, schedule=schedule)
+    assert "DTEND;VALUE=DATE:20261215" in calls[1][0][2]
+    assert calls[1][1]["schedule_changed"] is True
+    assert calls[1][1]["recurrence_changed"] is False
+
+
+def test_icloud_agenda_editor_previews_changed_fields(monkeypatch):
+    import wx
+
+    from perspective_meetings.calendar_ui import ICloudAgendaEditDialog
+
+    app = wx.App.Get() or wx.App(False)
+    snapshot = {"title": "Original", "location": "Room 1", "description": "Notes",
+                "meeting_url": "https://example.com/meeting", "start": "2026-12-12",
+                "end": "2026-12-14", "zone": "", "repeat": "None", "interval": "1",
+                "count": "1", "all_day": True}
+    dialog = ICloudAgendaEditDialog(None, snapshot)
+    completed = []
+    try:
+        monkeypatch.setattr(dialog, "EndModal", completed.append)
+        dialog.inputs["location"].SetValue("Room 2")
+        dialog.inputs["description"].SetValue("")
+        dialog.change_schedule.SetValue(True)
+        dialog.on_change_schedule(None)
+        dialog.inputs["end"].SetValue(dialog.date_format.format(date(2026, 12, 14)))
+        dialog.on_preview(None)
+        assert completed == [wx.ID_OK]
+        assert dialog.changes == {"location": "Room 2", "description": ""}
+        assert dialog.schedule["end"] == "2026-12-15"
+    finally:
+        dialog.Destroy()
+        del app
 
 
 def test_adjacent_event_uses_selection_and_day_anchor():
@@ -275,6 +345,56 @@ def test_icloud_change_requires_confirmation_and_targets_original(tmp_path, monk
         del app
 
 
+def test_icloud_agenda_edit_confirms_and_submits_details_and_schedule(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import calendar_ui
+    from perspective_meetings.calendar_sources import AgendaItem
+    from perspective_meetings.calendar_store import CalendarStore
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    dialog = calendar_ui.CalendarDialog(None, store, data_dir=tmp_path)
+    raw = {"calendar_name": "Work", "calendar_url": "original", "event_url": "event"}
+    item = AgendaItem("iCloud", "event", "Old", date.today(),
+                      date.today() + timedelta(days=1), raw)
+    snapshot = {"title": "Old", "start": "2026-01-01", "end": "2026-01-02", "zone": "",
+                "repeat": "None", "interval": "1", "count": "1", "all_day": True,
+                "version": '"v1"'}
+    schedule = {"start": "2026-01-01", "end": "2026-01-03", "zone": "",
+                "repeat": "None", "interval": "1", "count": "1"}
+    calls, previews = [], []
+
+    class Editor:
+        def __init__(self, _parent, _snapshot):
+            self.changes = {"location": "Room 2"}
+            self.schedule = schedule
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+    monkeypatch.setattr(calendar_ui, "ICloudAgendaEditDialog", Editor)
+    monkeypatch.setattr(wx, "MessageBox", lambda text, *_args: previews.append(text) or wx.YES)
+    monkeypatch.setattr(dialog, "_submit_remote", lambda _source, operation, _done: operation())
+    monkeypatch.setattr(icloud_agenda, "change", lambda *args, **kwargs: calls.append((args, kwargs)))
+    try:
+        dialog._confirm_icloud(item, snapshot, delete=False)
+        assert calls[0][0] == (tmp_path, raw, snapshot)
+        assert calls[0][1]["fields"] == {"location": "Room 2"}
+        assert calls[0][1]["schedule"] == schedule
+        assert "2026-01-02" in previews[0] and "Room 2" in previews[0]
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
 def test_open_calendar_initial_source_and_legacy_default(tmp_path, monkeypatch):
     import wx
 
@@ -373,7 +493,7 @@ def test_delete_passes_session_to_short_lived_client(monkeypatch):
 
     monkeypatch.setattr(icloud_agenda, "_connect", connect)
     monkeypatch.setattr(icloud_agenda.cloud, "list_events", lambda _: [remote])
-    monkeypatch.setattr(icloud_agenda.cloud, "load_event", lambda _: {"version": '"v1"'})
+    monkeypatch.setattr(icloud_agenda.cloud, "load_event", lambda _, **_kwargs: {"version": '"v1"'})
     monkeypatch.setattr(icloud_agenda.cloud, "delete_event",
                         lambda obj, version: calls.append((obj, version)))
     raw = {"calendar_url": str(calendar.url), "event_url": str(remote.url)}
@@ -465,6 +585,7 @@ def test_source_and_view_choices_do_not_prompt_or_steal_focus(tmp_path, monkeypa
         assert not prompts
         assert wx.Window.FindFocus() == dialog.view_choice
         assert "Refresh" in dialog.source_status.GetLabel()
+        assert dialog.source_status.IsShown()  # A selected source has a problem.
     finally:
         dialog.Destroy()
         store.close()

@@ -63,6 +63,8 @@ class SingleInstance:
             self.close()
             raise ctypes.WinError(error)
         self.timer = wx.Timer(frame)
+        # A top-level frame's deferred delete reports a new wrapper, so compare ids too.
+        self._frame_id = frame.GetId()
         frame.Bind(wx.EVT_TIMER, self._on_timer, self.timer)
         frame.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
         if not self.timer.Start(150):
@@ -121,7 +123,8 @@ class SingleInstance:
             (modal or self.frame).Raise()
 
     def _on_destroy(self, event):
-        if event.GetEventObject() is self.frame:
+        if self.frame is not None and (event.GetEventObject() is self.frame
+                                       or event.GetId() == getattr(self, "_frame_id", None)):
             self.close()
         event.Skip()
 

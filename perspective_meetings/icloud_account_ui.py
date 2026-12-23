@@ -9,6 +9,7 @@ from . import icloud_calendar
 from .context_help import bind_context_help
 from .icloud_account import ICloudAccountError, ICloudAccountStore
 from .icloud_setup import open_icloud_setup
+from .timezone_picker import bind_timezone_filter
 
 
 class ICloudAccountDialog(wx.Dialog):
@@ -72,6 +73,7 @@ class ICloudAccountDialog(wx.Dialog):
         root.Add(wx.StaticText(self, label="Default iCloud time &zone:"), 0, wx.LEFT | wx.RIGHT, 10)
         self.timezone = wx.ComboBox(self, value=(self.saved or {}).get("default_timezone", "UTC"),
                                    choices=sorted(available_timezones()), style=wx.CB_DROPDOWN)
+        bind_timezone_filter(self.timezone, available_timezones())
         root.Add(self.timezone, 0, wx.ALL | wx.EXPAND, 10)
         row = wx.BoxSizer(wx.HORIZONTAL)
         setup = wx.Button(self, label="How to get an app-specific password...")

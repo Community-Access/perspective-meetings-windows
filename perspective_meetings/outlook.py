@@ -826,7 +826,8 @@ class OutlookClient:
         params = {
             "startDateTime": start.isoformat(), "endDateTime": end.isoformat(),
             "$select": ("id,subject,start,end,isAllDay,isCancelled,location,showAs,"
-                        "isOnlineMeeting,onlineMeeting"),
+                        "isOnlineMeeting,onlineMeeting,bodyPreview,attendees,"
+                        "originalStartTimeZone,type,isOrganizer,recurrence"),
             "$top": "100",
         }
         events, seen, pages = [], set(), set()

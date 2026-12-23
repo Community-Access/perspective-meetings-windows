@@ -11,6 +11,24 @@ pytest.importorskip("caldav")
 
 from perspective_meetings import context_help
 from perspective_meetings.icloud_ui import ICloudDialog
+from perspective_meetings.timezone_picker import filter_timezones
+
+
+def test_timezone_filter_prioritizes_us_and_filters_typed_text():
+    zones = [
+        "UTC", "America/Denver", "America/Chicago", "America/Los_Angeles",
+        "America/New_York", "America/Phoenix", "Europe/London",
+    ]
+    untyped = filter_timezones("", zones)
+    assert list(untyped[:4]) == [
+        "America/New_York", "America/Chicago", "America/Denver",
+        "America/Los_Angeles",
+    ]
+    assert filter_timezones("den", zones) == ("America/Denver",)
+    assert filter_timezones("america", zones) == (
+        "America/New_York", "America/Chicago", "America/Denver",
+        "America/Los_Angeles", "America/Phoenix",
+    )
 
 
 def test_typed_recipients_are_validated_and_merge_with_contacts():
@@ -73,6 +91,77 @@ def test_icloud_dialog_starts_disconnected_and_explains_credentials():
         del app
 
 
+@pytest.mark.parametrize("verified", [False, True])
+def test_only_verified_icloud_session_is_retained_when_enabled(monkeypatch, verified):
+    app = wx.GetApp() or wx.App(False)
+    closed = []
+    owner = SimpleNamespace(
+        preferences=SimpleNamespace(icloud_draft_after_meeting=True),
+        icloud_calendar_session=None,
+        close_icloud_session=lambda: None,
+    )
+    dialog = ICloudDialog(None, session_owner=owner)
+    dialog.client = SimpleNamespace(close=lambda: closed.append(True))
+    dialog._connection_verified = verified
+    monkeypatch.setattr(dialog, "EndModal", lambda _result: None)
+    try:
+        dialog.on_close(None)
+        if verified:
+            assert owner.icloud_calendar_session is not None
+            assert not closed
+            owner.icloud_calendar_session.close()
+        else:
+            assert owner.icloud_calendar_session is None
+        assert closed == [True]
+    finally:
+        dialog.Destroy()
+        del app
+
+
+def test_prefilled_draft_reuses_verified_session(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from perspective_meetings import icloud_account, icloud_ui
+    from perspective_meetings.settings import Preferences
+
+    app = wx.GetApp() or wx.App(False)
+    owner = wx.Frame(None)
+    owner.preferences = Preferences(icloud_draft_after_meeting=True)
+    closed = []
+    client = SimpleNamespace(close=lambda: closed.append(True))
+    owner.icloud_calendar_session = icloud_ui.ICloudCalendarSession(
+        client, None, [], ThreadPoolExecutor(max_workers=1)
+    )
+
+    def close_session():
+        if owner.icloud_calendar_session:
+            owner.icloud_calendar_session.close()
+            owner.icloud_calendar_session = None
+
+    owner.close_icloud_session = close_session
+    monkeypatch.setattr(icloud_account, "account_for_window", lambda _parent: None)
+    seen = []
+
+    def show(dialog):
+        seen.append((dialog.client, dialog._connection_verified,
+                     dialog.inputs["title"].GetValue(), dialog.inputs["meeting_url"].GetValue()))
+        monkeypatch.setattr(dialog, "EndModal", lambda _result: None)
+        dialog.on_close(None)
+        return wx.ID_CANCEL
+
+    monkeypatch.setattr(ICloudDialog, "ShowModal", show)
+    try:
+        icloud_ui.open_icloud(owner, meeting={"name": "Meeting", "url": "https://example.org"})
+        assert seen == [(client, True, "Meeting", "https://example.org")]
+        assert owner.icloud_calendar_session is not None
+        assert not closed
+    finally:
+        close_session()
+        owner.Destroy()
+        del app
+    assert closed == [True]
+
+
 def test_create_action_stays_outside_scroll_area_and_requires_calendar(monkeypatch):
     app = wx.GetApp() or wx.App(False)
     dialog = ICloudDialog(None)
@@ -102,10 +191,250 @@ def test_timezone_dropdown_supports_selection_and_loaded_event_values():
         assert isinstance(zone, wx.ComboBox)
         assert zone.GetValue() == "UTC"
         assert "America/Denver" in zone.GetItems()
+        assert zone.GetItems()[0] == "America/New_York"
+        zone.SetValue("Den")
+        event = wx.CommandEvent(wx.wxEVT_TEXT, zone.GetId())
+        event.SetEventObject(zone)
+        zone.GetEventHandler().ProcessEvent(event)
+        assert zone.GetValue() == "Den"
+        assert "America/Denver" in zone.GetItems()
+        assert all("den" in item.casefold() for item in zone.GetItems())
         zone.SetStringSelection("America/Denver")
         assert zone.GetValue() == "America/Denver"
         zone.SetValue("Europe/London")
         assert zone.GetValue() == "Europe/London"
+    finally:
+        dialog.executor.shutdown(wait=False)
+        dialog.Destroy()
+        del app
+
+
+def test_loaded_details_can_be_edited_and_confirmed_without_replacing_schedule(monkeypatch):
+    from perspective_meetings import icloud_calendar
+
+    app = wx.GetApp() or wx.App(False)
+    dialog = ICloudDialog(None)
+    try:
+        details = {"title": "Meeting", "start": "2027-01-04 09:00",
+                   "end": "2027-01-04 10:00", "zone": "UTC", "repeat": "None",
+                   "interval": "1", "count": "1", "version": '"v1"',
+                   "location": "Room 1", "description": "Notes",
+                   "meeting_url": "https://example.test/old"}
+        dialog._loaded(object(), details)
+        assert dialog.inputs["description"].GetValue() == "Notes"
+        dialog.inputs["location"].SetValue("Room 2")
+        dialog.inputs["description"].SetValue("Updated notes")
+        dialog.inputs["meeting_url"].SetValue("https://example.test/new")
+        messages, updates = [], []
+        monkeypatch.setattr(wx, "MessageBox",
+                            lambda text, *_args, **_kw: messages.append(text) or wx.YES)
+        monkeypatch.setattr(dialog, "_start", lambda function, _callback: function())
+        monkeypatch.setattr(icloud_calendar, "update_event",
+                            lambda *args, **kwargs: updates.append((args, kwargs)))
+        dialog.on_save(None)
+        assert "Room 2" in messages[0] and "Updated notes" in messages[0]
+        assert updates[0][1] == {
+            "fields": {"location": "Room 2", "description": "Updated notes",
+                       "meeting_url": "https://example.test/new"},
+            "schedule_changed": False, "title_changed": False, "recurrence_changed": False}
+        dialog.inputs["meeting_url"].SetValue("invalid")
+        dialog.on_save(None)
+        assert len(updates) == 1
+        assert "valid meeting link" in dialog.status.GetValue()
+    finally:
+        dialog.executor.shutdown(wait=False)
+        dialog.Destroy()
+        del app
+
+
+def test_all_day_edit_uses_inclusive_dates_and_preserves_unchanged_recurrence(monkeypatch):
+    from perspective_meetings import icloud_calendar
+
+    app = wx.GetApp() or wx.App(False)
+    dialog = ICloudDialog(None)
+    try:
+        monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kw: pytest.fail("unexpected modal"))
+        details = {"title": "Holiday", "start": "2027-03-13", "end": "2027-03-15",
+                   "zone": "", "repeat": "Weekly", "interval": "1", "count": "3",
+                   "all_day": True, "version": '"v1"', "location": "", "description": "",
+                   "meeting_url": ""}
+        dialog._loaded(object(), details)
+        dialog._enable()
+        assert dialog.all_day.GetValue()
+        assert not dialog.all_day.IsEnabled()
+        assert not dialog.inputs["start_time"].IsEnabled()
+        assert not dialog.inputs["end_time"].IsEnabled()
+        assert not dialog.inputs["zone"].IsEnabled()
+        assert not dialog.duration.IsEnabled()
+        assert dialog._event_times() == ("2027-03-13", "2027-03-15")
+        assert dialog.inputs["end_date"].GetValue() == dialog.date_format.format(datetime(2027, 3, 14))
+        calls = []
+        monkeypatch.setattr(dialog, "_confirm", lambda *_args, **_kw: True)
+        monkeypatch.setattr(dialog, "_start", lambda function, _callback: function())
+        monkeypatch.setattr(icloud_calendar, "update_event",
+                            lambda *args, **kwargs: calls.append((args, kwargs)))
+        dialog.on_save(None)
+        assert calls[0][1]["schedule_changed"] is False
+        dialog.inputs["end_date"].SetValue(dialog.date_format.format(datetime(2027, 3, 15)))
+        dialog.on_save(None)
+        item = pytest.importorskip("icalendar").Calendar.from_ical(calls[1][0][2]).walk("VEVENT")[0]
+        assert item.decoded("dtend").isoformat() == "2027-03-16"
+        assert calls[1][1]["schedule_changed"] is True
+        assert calls[1][1]["recurrence_changed"] is False
+        assert calls[1][1]["title_changed"] is False
+        dialog.inputs["end_date"].SetValue(dialog.date_format.format(datetime(2027, 3, 12)))
+        dialog.on_save(None)
+        assert len(calls) == 2
+        assert "last day" in dialog.status.GetValue()
+    finally:
+        dialog.executor.shutdown(wait=False)
+        dialog.Destroy()
+        del app
+
+
+def test_all_day_create_and_confirmation_include_last_day(monkeypatch):
+    from perspective_meetings import icloud_calendar
+
+    app = wx.GetApp() or wx.App(False)
+    dialog = ICloudDialog(None)
+    try:
+        dialog.calendar = object()
+        dialog.inputs["title"].SetValue("Holiday")
+        dialog.all_day.SetValue(True)
+        dialog.on_all_day(None)
+        day = dialog.date_format.format(datetime(2027, 3, 13))
+        dialog.inputs["start_date"].SetValue(day)
+        dialog.inputs["end_date"].SetValue(day)
+        assert dialog._event_times() == ("2027-03-13", "2027-03-14")
+        messages, calls = [], []
+        monkeypatch.setattr(wx, "MessageBox",
+                            lambda text, *_args, **_kw: messages.append(text) or wx.NO)
+        assert not dialog._confirm("Save changes to")
+        assert "All day (end date is inclusive)" in messages[0]
+        monkeypatch.setattr(dialog, "_confirm", lambda *_args, **_kw: True)
+        monkeypatch.setattr(dialog, "_start", lambda function, _callback: function())
+        monkeypatch.setattr(icloud_calendar, "create_meeting_event",
+                            lambda *args, **kwargs: calls.append((args, kwargs)))
+        dialog.on_add(None)
+        assert calls[0][0][2][1:3] == ("2027-03-13", "2027-03-14")
+        assert calls[0][1]["all_day"] is True
+    finally:
+        dialog.executor.shutdown(wait=False)
+        dialog.Destroy()
+        del app
+
+
+def test_all_day_conflict_with_changed_type_cannot_overwrite_server(monkeypatch):
+    from perspective_meetings import icloud_calendar
+
+    app = wx.GetApp() or wx.App(False)
+    dialog = ICloudDialog(None)
+    try:
+        common = {"title": "Holiday", "repeat": "None", "interval": "1", "count": "1",
+                  "location": "", "description": "", "meeting_url": ""}
+        dialog._loaded(object(), {**common, "start": "2027-03-13", "end": "2027-03-14",
+                                  "zone": "", "all_day": True, "version": '"v1"'})
+        current = {**common, "start": "2027-03-13 09:00", "end": "2027-03-13 10:00",
+                   "zone": "UTC", "all_day": False, "version": '"v2"'}
+        monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kw: wx.YES)
+        monkeypatch.setattr(dialog, "_start", lambda *_args: pytest.fail("unexpected save"))
+        dialog._show_conflict(icloud_calendar.ICloudConflict("Changed", current))
+        dialog.on_save(None)
+        assert "Reload" in dialog.status.GetValue()
+    finally:
+        dialog.executor.shutdown(wait=False)
+        dialog.Destroy()
+        del app
+
+
+def test_native_choices_and_monthly_recurrence_are_editable_and_confirmed(monkeypatch):
+    from perspective_meetings import icloud_calendar
+
+    app = wx.GetApp() or wx.App(False)
+    dialog = ICloudDialog(None)
+    try:
+        details = {"title": "Meeting", "start": "2027-01-31 09:00",
+                   "end": "2027-01-31 10:00", "zone": "UTC", "repeat": "Monthly",
+                   "interval": "1", "count": "3", "version": '"v1"',
+                   "location": "", "description": "", "meeting_url": "",
+                   "availability": "OPAQUE", "privacy": "X-CUSTOM",
+                   "event_status": "", "priority": "0"}
+        dialog._loaded(object(), details)
+        dialog._enable()
+        assert dialog.repeat.GetStringSelection() == "Monthly"
+        assert dialog.event_choices["privacy"].GetStringSelection().startswith("Other")
+        assert not dialog.event_choices["privacy"].IsEnabled()
+        dialog.event_choices["availability"].SetStringSelection("Free")
+        dialog.event_choices["event_status"].SetStringSelection("Tentative")
+        dialog.event_choices["priority"].SetStringSelection("1 (highest)")
+        dialog.event_choices["reminder"].SetStringSelection("15 minutes before")
+        dialog.inputs["categories"].SetValue("Work\nFriends and family")
+        confirmations, calls = [], []
+        monkeypatch.setattr(wx, "MessageBox",
+                            lambda text, *_args, **_kw: confirmations.append(text) or wx.YES)
+        monkeypatch.setattr(dialog, "_start", lambda function, _callback: function())
+        monkeypatch.setattr(icloud_calendar, "update_event",
+                            lambda *args, **kwargs: calls.append((args, kwargs)))
+        dialog.on_save(None)
+        assert ("Free" in confirmations[0] and "Tentative" in confirmations[0]
+                and "15 minutes before" in confirmations[0] and "Friends and family" in confirmations[0])
+        assert "X-CUSTOM" not in confirmations[0]
+        assert calls[0][1]["fields"] == {"availability": "TRANSPARENT",
+                                          "event_status": "TENTATIVE", "priority": "1",
+                                          "reminder": "15", "categories": "Work\nFriends and family"}
+        assert calls[0][1]["recurrence_changed"] is False
+    finally:
+        dialog.executor.shutdown(wait=False)
+        dialog.Destroy()
+        del app
+
+
+def test_custom_recurrence_locks_schedule_but_allows_metadata_save(monkeypatch):
+    from perspective_meetings import icloud_calendar
+
+    app = wx.GetApp() or wx.App(False)
+    dialog = ICloudDialog(None)
+    try:
+        details = {"title": "Meeting", "start": "2027-01-04 09:00",
+                   "end": "2027-01-04 10:00", "zone": "UTC",
+                   "repeat": "Custom (preserved)", "interval": "1", "count": "1",
+                   "recurrence_locked": True, "version": '"v1"',
+                   "location": "Old", "description": "", "meeting_url": ""}
+        dialog._loaded(object(), details)
+        dialog._enable()
+        assert not dialog.repeat.IsEnabled()
+        assert not dialog.inputs["start_date"].IsEnabled()
+        assert not dialog.inputs["end_time"].IsEnabled()
+        assert dialog.inputs["location"].IsEnabled()
+        dialog.inputs["location"].SetValue("New")
+        confirmations, calls = [], []
+        monkeypatch.setattr(wx, "MessageBox",
+                            lambda text, *_args, **_kw: confirmations.append(text) or wx.YES)
+        monkeypatch.setattr(dialog, "_start", lambda function, _callback: function())
+        monkeypatch.setattr(icloud_calendar, "update_event",
+                            lambda *args, **kwargs: calls.append((args, kwargs)))
+        dialog.on_save(None)
+        assert "Custom (preserved)" in confirmations[0]
+        assert calls[0][1]["fields"] == {"location": "New"}
+        assert calls[0][1]["schedule_changed"] is False
+        assert calls[0][1]["recurrence_changed"] is False
+    finally:
+        dialog.executor.shutdown(wait=False)
+        dialog.Destroy()
+        del app
+
+
+def test_unsupported_choice_is_not_silently_dropped_from_new_event(monkeypatch):
+    app = wx.GetApp() or wx.App(False)
+    dialog = ICloudDialog(None)
+    try:
+        dialog.calendar = object()
+        dialog.event_choices["privacy"].SetStringSelection(
+            "Other (preserved; edit in Apple Calendar)")
+        monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kw: pytest.fail("unexpected modal"))
+        monkeypatch.setattr(dialog, "_start", lambda *_args: pytest.fail("unexpected create"))
+        dialog.on_add(None)
+        assert "unsupported option" in dialog.status.GetValue()
     finally:
         dialog.executor.shutdown(wait=False)
         dialog.Destroy()
@@ -497,7 +826,8 @@ def test_open_icloud_starts_only_saved_accounts_automatically(monkeypatch):
     calls = []
 
     class Dialog:
-        def __init__(self, _parent, meeting=None, account=None, calendar_url=None):
+        def __init__(self, _parent, meeting=None, account=None, calendar_url=None,
+                     session_owner=None):
             self.saved_account = bool(account and account["password"])
 
         def __enter__(self):
@@ -742,8 +1072,29 @@ def test_invitations_need_two_confirmations_and_preserve_draft(monkeypatch):
         assert calls[0][0][3] == (("Alex", "alex@example.test"),)
         assert calls[0][0][4] == "https://example.test/room"
         assert calls[0][0][2][3] == "America/Denver"
-        assert calls[0][1] == {"send_invitations": True, "confirmed_invitations": True}
+        assert calls[0][1] == {"send_invitations": True, "confirmed_invitations": True,
+                               "location": "", "description": ""}
     finally:
         dialog.executor.shutdown(wait=False)
         dialog.Destroy()
         del app
+
+
+def test_invitation_repeat_maps_only_to_plain_form_rules():
+    from datetime import date
+
+    from perspective_meetings.icloud_ui import draft_repeat_fields
+    from perspective_meetings.invitation import Repeat
+
+    start = datetime(2027, 1, 5, 10)  # Tuesday the 5th
+    assert draft_repeat_fields(Repeat("daily", 1, count=365), start) == ("Daily", 1, 365)
+    assert draft_repeat_fields(Repeat("daily", 2, until=date(2027, 1, 13)), start) == (
+        "Daily", 2, 5)
+    assert draft_repeat_fields(Repeat("weekly", 2, (1,), count=5), start) == ("Weekly", 2, 5)
+    assert draft_repeat_fields(Repeat("monthly", 1, month_day=5, count=12), start) == (
+        "Monthly", 1, 12)
+    # Several weekdays, or values outside the form's limits, are not filled in.
+    assert draft_repeat_fields(Repeat("weekly", 1, (1, 3), count=10), start) is None
+    assert draft_repeat_fields(Repeat("weekly", 1, (0, 1, 2, 3, 4), count=10), start) is None
+    assert draft_repeat_fields(Repeat("daily", 31, count=3), start) is None
+    assert draft_repeat_fields(Repeat("daily", 1, count=367), start) is None

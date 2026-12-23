@@ -1,0 +1,3 @@
+# Signed release lists: the signature is over the exact bytes, so never convert line endings.
+tests/fixtures/*feed*.json binary
+tests/fixtures/*feed*.json.sig binary

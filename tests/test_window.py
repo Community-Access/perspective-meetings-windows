@@ -455,7 +455,7 @@ def test_about_credits_partnership_and_links_require_confirmation(frame, monkeyp
     def show_modal(dialog):
         body = next(child for child in dialog.GetChildren() if isinstance(child, wx.TextCtrl))
         assert not body.IsEditable()
-        assert "Perspective Meetings for Windows 2.1.0" in body.GetValue()
+        assert "Perspective Meetings for Windows 2.1.1" in body.GetValue()
         assert "partnership with Techopolis" in body.GetValue()
         assert "Michael Doise" in body.GetValue()
         assert "Taylor Arndt" in body.GetValue()

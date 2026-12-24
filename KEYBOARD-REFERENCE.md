@@ -1,6 +1,6 @@
 # Keyboard reference for Perspective Meetings
 
-This is the quick list for Perspective Meetings for Windows 2.1.0. The
+This is the quick list for Perspective Meetings for Windows 2.1.1. The
 [user guide](USER-GUIDE.md#keyboard-reference) explains each one in context.
 
 ## Everywhere

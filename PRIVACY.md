@@ -1,6 +1,6 @@
 # Privacy statement for Perspective Meetings for Windows
 
-Effective December 23, 2026. This statement describes Windows version 2.1.0.
+Effective December 23, 2026. This statement describes Windows versions 2.1.0 and 2.1.1.
 It covers the Windows app only; it is not a privacy statement for the QUILL
 website or the separate Apple app.
 

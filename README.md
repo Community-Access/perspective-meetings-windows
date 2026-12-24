@@ -1,6 +1,6 @@
 # Perspective Meetings for Windows
 
-Perspective Meetings for Windows 2.1.0 is a local-first wxPython app. Create
+Perspective Meetings for Windows 2.1.1 is a local-first wxPython app. Create
 and organize meeting links, search by name or folder, view details, explicitly
 join, move meetings to Trash and restore them. The local calendar supports day,
 week, month and agenda views, event editing and in-app reminders while the app

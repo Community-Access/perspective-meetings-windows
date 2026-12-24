@@ -67,13 +67,13 @@ def test_signed_build_signs_payload_before_archiving_and_installer(tmp_path, mon
             assert "/DSign" in command
             assert any(argument.startswith("/Squilltrusted=") for argument in command)
             assert (output / "dist" / "Perspective Meetings" / "Perspective Meetings.exe").read_bytes() == b"signed"
-            (output / "Perspective-Meetings-2.1.0-setup.exe").touch()
+            (output / "Perspective-Meetings-2.1.1-setup.exe").touch()
         assert kwargs["check"]
 
     monkeypatch.setattr(script["subprocess"], "run", run)
     main()
 
-    with ZipFile(output / "Perspective-Meetings-2.1.0-portable.zip") as archive:
+    with ZipFile(output / "Perspective-Meetings-2.1.1-portable.zip") as archive:
         assert archive.read("Perspective Meetings/Perspective Meetings.exe") == b"signed"
     assert any("verify" in command and "setup.exe" in command[-1] for command in calls)
     assert not any("sign-tree" in command for command in calls)

@@ -4,7 +4,7 @@ Perspective Meetings is licensed under the MIT License; its text is in licenses/
 
 It is distributed together with the third-party components listed below. Each component remains under its own licence, which neither changes nor is changed by the MIT License of Perspective Meetings. The full licence texts are in the licenses folder beside the application.
 
-Source code for the LGPL libraries (the NVDA Controller Client, libheif and libde265) is in Perspective-Meetings-2.1.0-lgpl-sources.zip, published with this release at https://github.com/Community-Access/perspective-meetings-windows/releases/tag/v2.1.0 . If it is ever unavailable, write to support@community-access.org and the same source will be sent to you, for at least three years after this release. The LGPL Python modules recurring-ical-events and x_wr_timezone are shipped as their own .py source files in _internal.
+Source code for the LGPL libraries (the NVDA Controller Client, libheif and libde265) is in Perspective-Meetings-2.1.1-lgpl-sources.zip, published with this release at https://github.com/Community-Access/perspective-meetings-windows/releases/tag/v2.1.1 . If it is ever unavailable, write to support@community-access.org and the same source will be sent to you, for at least three years after this release. The LGPL Python modules recurring-ical-events and x_wr_timezone are shipped as their own .py source files in _internal.
 
 This file was generated from a release build by `packaging/third_party_notices.py`.
 

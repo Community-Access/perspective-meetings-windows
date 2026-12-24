@@ -1,5 +1,34 @@
 # Perspective Meetings for Windows release notes
 
+## Perspective Meetings for Windows 2.1.1
+
+**Build 2 of 2.1.0.**
+
+This is the same app as the latest 2.1.0 download, with a new number. There is
+nothing new to learn and nothing to set up again: your meetings, calendar,
+contacts and settings stay as they are.
+
+### Why a new number
+
+2.1.0 was published more than once. The latest download, from December 24,
+gives every control in every window its own F1 help. Every 2.1.0 download says
+"2.1.0", so a copy of an earlier one could not be told about the later one.
+2.1.1 gives that build its own number.
+
+- **If you installed 2.1.0 on December 23**, install 2.1.1 to get F1 help for
+  every control. Help > Check for Updates and QuillVille both offer it.
+- **If Help > Check for Updates says updates are not configured**, your copy
+  is one of the earliest 2.1.0 downloads. Install 2.1.1 from QuillVille or the
+  releases page, and update checks work from then on.
+- **If you installed 2.1.0 on December 24 or later**, 2.1.1 changes nothing
+  you will notice. Installing it is optional.
+
+### Installing
+
+Close Perspective Meetings first, then run the installer. It installs over
+2.1.0 and keeps your data. For the portable edition, extract the new ZIP to a
+new folder and copy your `data` folder into it.
+
 ## Perspective Meetings for Windows 2.1.0
 
 **Read first. Act when you are ready.**

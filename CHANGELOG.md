@@ -4,6 +4,32 @@ The Windows companion is developed in partnership with Techopolis, whose
 original work and innovation made it possible. See the
 [partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis).
 
+## Windows 2.1.1 (2026-12-24)
+
+Build 2 of Windows 2.1.0. It has no new features and changes nothing in your
+meetings, calendar, contacts or settings.
+
+### Changed
+
+- The version number is 2.1.1, so that Help > Check for Updates and
+  QuillVille can tell this build from earlier 2.1.0 downloads and offer it as
+  an update. 2.1.0 was published more than once, and every download said
+  "2.1.0", so a copy of an earlier one was never told about the later one.
+
+### Included from the latest 2.1.0 download
+
+Copies of an earlier 2.1.0 download get these with 2.1.1:
+
+- F1 answers for every control in every window.
+- Help > Check for Updates works, for the few earliest copies that said
+  updates are not configured.
+
+### Unchanged
+
+- Meeting-folder sync skips the files macOS, Windows and Dropbox leave in a
+  folder (such as `.DS_Store`, `._` files, `desktop.ini` and `Thumbs.db`), as
+  2.1.0 already did.
+
 ## Windows 2.1.0 (2026-12-23)
 
 ### Added

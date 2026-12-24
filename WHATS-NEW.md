@@ -1,5 +1,12 @@
 # What's new in Perspective Meetings for Windows
 
+## Windows 2.1.1
+
+Build 2 of 2.1.0, with a new number so that update checks and QuillVille can
+offer it. Nothing changes in how the app works. If you installed 2.1.0 on
+December 23, 2.1.1 brings you F1 help for every control. Everything below
+about 2.1.0 still applies.
+
 ## Windows 2.1.0
 
 **Arrow to look. Press Enter to act.**

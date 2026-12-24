@@ -192,6 +192,9 @@ exports are not encrypted.
 
 WHATS_NEW = """What's New in Perspective Meetings for Windows
 
+2.1.1 is build 2 of 2.1.0, with a new number so updates can offer it;
+nothing changes in how the app works.
+
 New in 2.1.0: arrow to look, press Enter to act.
 • Paste a whole Zoom or Teams invitation into a new meeting, review its link,
   date and any clearly stated repeat, then optionally open a matching local

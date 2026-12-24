@@ -351,6 +351,15 @@ class GoogleWriteConfirmation(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, lambda event: self.EndModal(wx.ID_NO), id=wx.ID_NO)
         self.Bind(wx.EVT_SHOW, self._on_show)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_key)
+        # _on_key passes F1 on, and this handler passes every other key on.
+        bind_context_help(self, {
+            self.summary: "Everything this change will do in Google Calendar, as read-only "
+                          "text. Read it before choosing Yes.",
+            self.yes_button: "Send this change to Google Calendar now. Guests may be affected.",
+            self.no_button: "Do not send the change; Google is not contacted. This is the "
+                            "default, so Enter chooses No unless Yes has focus.",
+        }, "Confirm one change to Google Calendar before it is sent.",
+            title="Confirm Google Change Help")
 
     def _on_show(self, event):
         if event.IsShown():
@@ -607,6 +616,17 @@ class GoogleBetaDialog(wx.Dialog):
             self.edit_button: "Confirm before changing the selected one-off event.",
             self.delete_button: "Confirm before deleting the selected one-off event.",
             self.close_button: "Close when the current operation finishes.",
+            self.guest_permissions["guestsCanInviteOthers"]: (
+                "Let guests invite more people to this event. Sent to Google only when you "
+                "create or change the event."),
+            self.guest_permissions["guestsCanModify"]: (
+                "Let guests change the event's details, such as its time. Sent to Google only "
+                "when you create or change the event."),
+            self.guest_permissions["guestsCanSeeOtherGuests"]: (
+                "Let guests see who else is invited. Clear it to keep the guest list private."),
+            self.guest_permissions["anyoneCanAddSelf"]: (
+                "Let anyone who has the event add themselves as a guest, without an "
+                "invitation."),
         }, "Google Calendar. Press F6 to read the current status. "
            "F1 does not connect or change data.", title="Google Calendar Help")
         self.Bind(wx.EVT_CHAR_HOOK, self.on_key)

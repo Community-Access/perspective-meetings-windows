@@ -213,7 +213,9 @@ def test_calendar_f1_topics_and_fallback_do_not_change_the_view(app, frame, monk
         for control in controls:
             context_help.show_context_help(dialog, control)
         assert len(set(messages)) == len(controls)
-        fallback = context_help.context_help_for(dialog, dialog.FindWindow(wx.ID_CANCEL)).lower()
+        fallback = dialog._context_help_fallback.lower()
+        close_help = context_help.context_help_for(dialog, dialog.FindWindow(wx.ID_CANCEL))
+        assert close_help.lower() != fallback and "close the calendar" in close_help.lower()
         assert "local and configured icloud events" in fallback
         # The old disclosure paragraph now lives in F1 help.
         assert "backups include complete private meeting links" in fallback
@@ -279,10 +281,12 @@ def test_folder_and_move_dialogs_have_contextual_fallback(frame, monkeypatch):
     move_dialog = wx.SingleChoiceDialog(frame, "Choose a destination:", "Move Meeting", ["Top level"])
 
     def show_folder():
+        seen.append(folder_dialog._context_help_fallback)
         seen.append(context_help.context_help_for(folder_dialog, folder_dialog.FindWindow(wx.ID_OK)))
         return wx.ID_CANCEL
 
     def show_move():
+        seen.append(move_dialog._context_help_fallback)
         seen.append(context_help.context_help_for(move_dialog, move_dialog.FindWindow(wx.ID_OK)))
         return wx.ID_CANCEL
 
@@ -293,7 +297,9 @@ def test_folder_and_move_dialogs_have_contextual_fallback(frame, monkeypatch):
     frame.new_folder()
     frame.move_meeting()
     assert "folder name" in seen[0].lower()
-    assert "destination folder" in seen[1].lower()
+    assert "create the folder" in seen[1].lower()
+    assert "destination folder" in seen[2].lower()
+    assert "move the meeting" in seen[3].lower()
 
 
 def test_f1_events_reach_each_window_handler(frame, monkeypatch, tmp_path):

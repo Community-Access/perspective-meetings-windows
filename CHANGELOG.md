@@ -4,6 +4,25 @@ The Windows companion is developed in partnership with Techopolis, whose
 original work and innovation made it possible. See the
 [partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis).
 
+## Unreleased
+
+### Changed
+
+- F1 now answers for every control in every window. Before, about 170
+  controls (most OK, Cancel and Close buttons, the contact editor's fields,
+  label and remove buttons, the stock New Folder, Move Meeting, iCloud
+  sign-in, custom label and new calendar prompts, and several confirmation
+  and progress windows that had no F1 help at all) only repeated the
+  window's description. Each now says what it does.
+- F1 help reads the focused control first, then the window's purpose, the
+  same order as the QUILL apps.
+
+### Added
+
+- A test (tests/test_f1_help_coverage.py) builds every window and fails if
+  a focusable control has no F1 help of its own, or if a new window is not
+  checked.
+
 ## Windows 2.1.0 (2026-12-23)
 
 ### Added

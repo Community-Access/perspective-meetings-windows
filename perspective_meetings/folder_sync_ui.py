@@ -15,7 +15,7 @@ import wx
 
 from . import folder_sync_group_conflicts, folder_sync_setup
 from .choice_commit import bind_commit_choice
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 from .folder_sync_config import FolderSyncConfig, load_config, save_config
 from .folder_sync_group_conflicts import ConflictGroup
 from .folder_sync_preview import SetupPreview
@@ -276,8 +276,16 @@ class FolderSyncDialog(_AsyncDialog):
         bind_context_help(
             self,
             {
+                self.folder: "The shared folder in use or chosen for setup, read only. Choose "
+                             "folder changes it.",
                 self.choose: "Choose an existing folder on this device. A cloud provider "
                              "must transfer it between devices.",
+                self.inspect_button: "Look at the chosen folder and show, below, what "
+                                     "connecting would merge. Nothing is changed or written.",
+                self.save_interval: "Save the interval in the box before it. It takes effect "
+                                    "for the next automatic check.",
+                self.status: "The result of the last action, or why one could not run. "
+                             "Shared folder paths and links are not shown here.",
                 self.preview_text: "Review local and currently visible shared counts before "
                                    "connecting. The provider may not have downloaded all files.",
                 self.connect_button: "After preview, explicitly confirm the initial merge.",
@@ -289,6 +297,10 @@ class FolderSyncDialog(_AsyncDialog):
                 self.disconnect_button: "Disconnect without deleting meetings or shared files.",
                 self.review_button: "Review conflicting changes and folder changes that need "
                                     "review, and choose a version for each related record.",
+                **standard_buttons(self, cancel=(
+                    "Close this window. Each setting saved as you made it; an interval you "
+                    "typed but did not save is dropped. Unavailable while a change is being "
+                    "written.")),
             },
             "Meeting folder sync. Use a separate backup. "
             "Shared files can contain private links and are not encrypted.",
@@ -703,6 +715,12 @@ class ConflictGroupsDialog(_AsyncDialog):
                 self.recommendation: "Why a version is recommended, or why there is none.",
                 self.resolve: "Confirm the selected versions for every record as one group.",
                 self.next_group: "Go to the next group without resolving; your choices are kept.",
+                self.blocked: "What this group is about, and why it cannot be resolved yet "
+                              "if something is missing.",
+                self.status: "What still needs a choice, and the result of resolving.",
+                **standard_buttons(self, cancel=(
+                    "Close without resolving the groups you have not resolved. They stay "
+                    "waiting for review; File, Review Sync Conflicts reopens them.")),
             },
             "Review all related records before choosing a resolution. A chosen deletion "
             "can remove data. Meeting links are never shown here.",

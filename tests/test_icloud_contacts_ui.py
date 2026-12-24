@@ -1573,7 +1573,7 @@ def test_columns_dialog_reorders_hides_and_shows_columns(app):
         assert dialog.selected_columns() == ["emails", "email_count"]
         assert dialog.hidden_column_order() == ["name"]
         assert dialog.visible_columns.GetSelection() == 1
-        assert "at least one" in context_help.context_help_for(dialog).lower()
+        assert "at least one" in dialog._context_help_fallback.lower()
 
 
 def test_ordered_visibility_dialog_accepts_other_item_types(app):

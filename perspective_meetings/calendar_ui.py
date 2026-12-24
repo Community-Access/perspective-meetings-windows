@@ -32,7 +32,7 @@ from .calendar_view import (
 )
 from .choice_commit import bind_commit_choice
 from .speech import announce
-from .context_help import bind_context_help
+from .context_help import bind_context_help, first_child, standard_buttons
 from .date_format import for_window
 from .diagnostics import log_event
 from .library import validate_url
@@ -282,6 +282,12 @@ class ICloudAgendaEditDialog(wx.Dialog):
         help_text[self.change_schedule] = (
             "Select to change dates, time zone or recurrence. Clear to preserve the schedule.")
         help_text[self.repeat] = "Choose no repeat, daily or weekly."
+        help_text.update(standard_buttons(
+            self,
+            ok="Preview the changes. Nothing is sent to iCloud until you confirm the "
+               "preview that follows.",
+            cancel="Close without changing the iCloud event.",
+        ))
         bind_context_help(
             self, help_text,
             "Change iCloud event details or select Change dates or recurrence to edit the schedule.",
@@ -479,6 +485,7 @@ class EventDetailsDialog(wx.Dialog):
         bind_context_help(self, {
             self.details: "Read and copy the selected event details. Meeting links may contain "
                           "private passcodes; viewing details does not open a link.",
+            **standard_buttons(self, close="Return to the calendar. Escape does the same."),
         }, "Read-only details of the selected event. Close to return to the calendar.",
             title="Event details help")
         self.details.SetFocus()
@@ -557,6 +564,12 @@ class CalendarColumnsDialog(wx.Dialog):
             self.columns: "Use arrows to select a column and Space to show or hide it.",
             self.up: "Move the selected column earlier in the table.",
             self.down: "Move the selected column later in the table.",
+            **standard_buttons(
+                self,
+                ok="Apply these columns and their order to the agenda table. At least one "
+                   "column must stay checked.",
+                cancel="Close without changing the agenda's columns.",
+            ),
         }, "Choose at least one visible column and its order.", title="Calendar columns help")
         self.columns.SetSelection(0)
         self.columns.SetFocus()
@@ -835,6 +848,10 @@ class _CalendarContent:
                                     "deletions can send cancellation messages to guests.",
                 self.actions_button: "Open all event, navigation, view, account and backup actions.",
                 self.status: "Read calendar actions, errors and navigation status. F6 reads it too.",
+                **({self.close_button: "Close the calendar and return to the main window. "
+                                       "While a remote calendar change is still running, it "
+                                       "stays open and says so. Escape does the same."}
+                   if dialog else {}),
             },
             "The calendar can show local and configured iCloud events. " + disclosure
             + ("Choose Close or press Escape to return. " if dialog else
@@ -1040,6 +1057,25 @@ class _CalendarContent:
                    "It is kept only in memory until this calendar closes and is not saved. "
                    "Cancel to leave iCloud disconnected.")
         with wx.PasswordEntryDialog(owner or self, message, "iCloud session sign-in") as dialog:
+            bind_context_help(
+                dialog,
+                {
+                    first_child(dialog, wx.TextCtrl): (
+                        "Type or paste the app-specific password. Characters are hidden, and "
+                        "the password is kept in memory only until the calendar closes."
+                    ),
+                    **standard_buttons(
+                        dialog,
+                        ok="Sign in to iCloud for this calendar session and load its events.",
+                        cancel="Leave iCloud disconnected. Local events still show; refresh "
+                               "calendars to be asked again.",
+                    ),
+                },
+                "Sign in to iCloud for this calendar session only. Use an Apple "
+                "app-specific password, not your main Apple Account password; it is never "
+                "saved.",
+                title="iCloud Sign-in Help",
+            )
             if dialog.ShowModal() != wx.ID_OK:
                 return False
             password = dialog.GetValue()

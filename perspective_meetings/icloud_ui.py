@@ -8,7 +8,7 @@ import wx
 import wx.lib.scrolledpanel
 
 from . import icloud_calendar as cloud
-from .context_help import bind_context_help
+from .context_help import bind_context_help, first_child, standard_buttons
 from .date_format import for_window
 from .icloud_setup import APPLE_ACCOUNT_URL
 from .invitation import FORM_REPEAT_LIMITS
@@ -756,6 +756,16 @@ class ICloudDialog(wx.Dialog):
     def on_create_calendar(self, _event):
         with wx.TextEntryDialog(self, "Enter a name for the new iCloud calendar:",
                                 "Create iCloud Calendar") as dialog:
+            bind_context_help(dialog, {
+                first_child(dialog, wx.TextCtrl): "Type a name for the new calendar.",
+                **standard_buttons(
+                    dialog,
+                    ok="Go on with this name. You are asked to confirm before the calendar "
+                       "is created on iCloud.",
+                    cancel="Close without creating a calendar.",
+                ),
+            }, "Name a new calendar to create in your iCloud account.",
+                title="Create iCloud Calendar Help")
             while True:
                 if dialog.ShowModal() != wx.ID_OK:
                     return

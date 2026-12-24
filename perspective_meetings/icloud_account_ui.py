@@ -106,6 +106,15 @@ class ICloudAccountDialog(wx.Dialog):
                                  "to list calendars without saving changes.",
             self.calendar_status: "Read the status of calendar discovery.",
             self.timezone: "Choose the default IANA time zone for new iCloud events.",
+            self.error: "Why the saved account could not be read. Remove saved account "
+                        "clears it so you can enter the details again.",
+            setup: "Show the steps for creating an Apple app-specific password, with a "
+                   "button that opens Apple's website. Nothing here changes.",
+            forget: "Remove the saved email, password and calendar choices from this PC "
+                    "after a confirmation. Your iCloud account itself is not changed.",
+            self.save: "Save these account settings. The password is saved only if Remember "
+                       "is checked.",
+            self.FindWindow(wx.ID_CANCEL): "Close without saving changes made in this window.",
         }, "Configure the optional iCloud account. Saving a password is optional.",
             title="iCloud Account Help")
         self._set_storage_enabled(not self.storage_error)

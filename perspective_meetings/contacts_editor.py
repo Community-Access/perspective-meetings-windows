@@ -33,6 +33,13 @@ from typing import Any
 
 import wx
 
+from .context_help import (
+    bind_context_help,
+    first_child,
+    set_context_help,
+    standard_buttons,
+)
+
 ADDRESS_PARTS = ("PO box", "extended", "street", "city", "region", "postal code", "country")
 ADDRESS_CAPTIONS = {"PO box": "PO box", "extended": "extended address", "street": "street",
                     "city": "city", "region": "region", "postal code": "postal code",
@@ -74,6 +81,8 @@ FORMAT_HINTS = {"birthday": "YYYY-MM-DD, or MM-DD if the year is unknown"}
 # be re-announced; a keystroke only for the caption change.
 MENU_DELAY_MS = 350
 KEY_DELAY_MS = 150
+# F1 help: every value box, label, remove and add button gets its own topic.
+SAVE_NOTE = "Nothing is sent to iCloud until you save with Ctrl+S and confirm the review."
 
 
 def _kind(field: Any) -> str:
@@ -145,6 +154,11 @@ class ContactEditor(wx.Panel):
         self.sizer = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(self.sizer)
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        # The rows are rebuilt for every contact, so their F1 topics live here,
+        # on the editor; the window's F1 finds them by walking up from focus.
+        self._help_topics: dict[wx.Window, str] = {}
+        set_context_help(self, self._help_topics, "Edit the open contact.",
+                         title="Contact Editor Help")
 
     # ---------------------------------------------------------------- build
     def load(self, contact: Any, drafts: dict, additions: list, removals: set,
@@ -153,6 +167,7 @@ class ContactEditor(wx.Panel):
         try:
             self.DestroyChildren()
             self.sizer.Clear()
+            self._help_topics.clear()
             self.contact = contact
             self.single_controls, self.single_fields, self.single_captions = {}, {}, {}
             self.single_caption_text, self.single_problems = {}, {}
@@ -191,6 +206,8 @@ class ContactEditor(wx.Panel):
                         self.single_controls[field.index] = control
                         self.single_fields[field.index] = field
                         self.single_captions[field.index] = caption
+                        self._help_topics[control] = (
+                            f"Edit the contact's {kind}. {SAVE_NOTE}")
                     self.box_sizers[title].Add(grid, 0, wx.ALL | wx.EXPAND, 6)
             for title, kind, noun in MULTI_SECTIONS:
                 box = self._box(title)
@@ -212,6 +229,9 @@ class ContactEditor(wx.Panel):
                 add.Bind(wx.EVT_BUTTON, lambda _e, k=kind: self.add_row(k))
                 self.box_sizers[title].Add(add, 0, wx.ALL, 6)
                 self.add_buttons[kind] = add
+                self._help_topics[add] = (
+                    f"Add a new {noun} at the end of this section and move to it, with the "
+                    f"next unused label. {SAVE_NOTE}")
                 self._renumber(kind)
             notes = [field for field in editable if _kind(field) == NOTE_KIND
                      and field.index // 10 not in removed_blocks]
@@ -230,6 +250,8 @@ class ContactEditor(wx.Panel):
                     self.single_controls[field.index] = control
                     self.single_fields[field.index] = field
                     self.single_captions[field.index] = caption
+                    self._help_topics[control] = (
+                        f"Edit the contact's notes. Enter starts a new line. {SAVE_NOTE}")
             # Track existing entries already staged for removal so they are kept.
             self._staged_removals = set(removals)
             self.Layout()
@@ -295,6 +317,12 @@ class ContactEditor(wx.Panel):
             grid.Add(caption, 0, wx.ALIGN_CENTER_VERTICAL)
             grid.Add(control, 1, wx.EXPAND)
             row.captions[key], row.controls[key] = caption, control
+            what = row.noun if key == "value" else f"{row.noun}'s {ADDRESS_CAPTIONS[key]}"
+            top = "makes it the default" if row.kind in PREF_KINDS else "moves it to the top"
+            self._help_topics[control] = (
+                f"Edit this {what}. Alt+Down opens its label menu, Alt+Shift+Up or Down moves "
+                f"the entry, Alt+Shift+Home {top} and Ctrl+Shift+Delete removes it. "
+                f"{SAVE_NOTE}")
         buttons = wx.BoxSizer(wx.HORIZONTAL)
         row.label_button = wx.Button(box, label="")
         row.label_button.Bind(wx.EVT_BUTTON, lambda _e, r=row: self.choose_label(r))
@@ -305,6 +333,16 @@ class ContactEditor(wx.Panel):
             button.Bind(wx.EVT_KEY_DOWN, lambda e, r=row: self._row_key(e, r))
         buttons.Add(row.label_button, 0, wx.RIGHT, 8)
         buttons.Add(row.remove_button, 0)
+        if row.kind in SERVICE_KINDS:
+            label_help = ("Choose the service this profile is on, such as LinkedIn, or type "
+                          "another.")
+        else:
+            label_help = f"Choose this {row.noun}'s label, such as Work or Home, or type your own."
+        self._help_topics[row.label_button] = (
+            f"{label_help} The same menu moves the entry up, down or to the top; Alt+Down in "
+            "the value opens it too.")
+        self._help_topics[row.remove_button] = (
+            f"Remove this {row.noun} from the contact and move to the next entry. {SAVE_NOTE}")
         index = len(self.rows[row.kind])
         sizer.Insert(index * 2, grid, 0, wx.LEFT | wx.RIGHT | wx.TOP | wx.EXPAND, 6)
         sizer.Insert(index * 2 + 1, buttons, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
@@ -549,6 +587,15 @@ class ContactEditor(wx.Panel):
         with wx.TextEntryDialog(self, f"{'Service' if service else 'Label'} for {row.name}:",
                                 "Other service" if service else "Custom label",
                                 value=row.label) as dialog:
+            bind_context_help(dialog, {
+                first_child(dialog, wx.TextCtrl): (
+                    f"Type the {'service' if service else 'label'} to use for {row.name}, in "
+                    "your own words. Leaving it empty keeps the current one."),
+                **standard_buttons(dialog,
+                                   ok=f"Use this {'service' if service else 'label'}. {SAVE_NOTE}",
+                                   cancel="Keep the current one."),
+            }, f"Give {row.name} a {'service' if service else 'label'} that is not in the "
+               "menu.", title="Custom Label Help")
             if dialog.ShowModal() == wx.ID_OK:
                 text = " ".join(dialog.GetValue().split())
                 if text:

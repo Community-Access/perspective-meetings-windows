@@ -7,6 +7,8 @@ from pathlib import Path
 
 import wx
 
+from .context_help import bind_context_help
+
 
 def _path(parent):
     while parent is not None:
@@ -70,6 +72,15 @@ class ConfirmationDialog(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, lambda _event: self.EndModal(wx.ID_YES), yes)
         self.Bind(wx.EVT_BUTTON, lambda _event: self.EndModal(wx.ID_NO), no)
         no.SetDefault()
+        bind_context_help(self, {
+            text: "The full question, as read-only text you can read line by line or copy. "
+                  "Nothing happens until you choose Yes or No.",
+            self.remember: "Check this before choosing Yes to skip this question next time "
+                           "and go ahead without asking. Restore confirmation prompts in "
+                           "Preferences brings every skipped question back.",
+            yes: "Go ahead with the action described above.",
+            no: "Do not go ahead; nothing changes. This is the default button.",
+        }, "Confirm an action before it happens.", title=f"{title} Help")
         text.SetFocus()
 
 

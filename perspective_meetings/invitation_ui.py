@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfoNotFoundError
 
 import wx
 
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 from .invitation import MAX_INVITATION_LENGTH, parse_invitation
 
 
@@ -82,6 +82,8 @@ class InvitationDialog(wx.Dialog):
                                "in a draft you review; nothing is sent. Some repeats must be "
                                "set by hand in the event form.",
             self.apply_button: "Replace the meeting name and link with the selected preview values.",
+            **standard_buttons(self, cancel="Close without changing the meeting. Nothing "
+                                            "from the invitation is kept."),
         }, "Paste, preview, choose candidates, and apply explicitly. Cancel leaves the meeting unchanged.",
             title="Invitation Help")
         self.text.SetFocus()

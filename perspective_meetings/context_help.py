@@ -46,6 +46,31 @@ class ContextHelpDialog(wx.Dialog):
             event.Skip()
 
 
+_STANDARD_BUTTON_IDS = {
+    "ok": wx.ID_OK, "cancel": wx.ID_CANCEL, "close": wx.ID_CLOSE,
+    "yes": wx.ID_YES, "no": wx.ID_NO,
+}
+
+
+def standard_buttons(window: wx.Window, **topics: str) -> dict[wx.Window, str]:
+    """Topics for a window's standard buttons, found by their stock IDs.
+
+    ``standard_buttons(dialog, ok="Save the folder.", cancel="...")`` returns
+    entries for a topics dict. Buttons a window does not have are skipped.
+    """
+    found: dict[wx.Window, str] = {}
+    for name, text in topics.items():
+        button = window.FindWindow(_STANDARD_BUTTON_IDS[name])
+        if button is not None:
+            found[button] = text
+    return found
+
+
+def first_child(window: wx.Window, kind: type) -> wx.Window | None:
+    """The first direct child of ``kind``: the field of a stock wx dialog."""
+    return next((child for child in window.GetChildren() if isinstance(child, kind)), None)
+
+
 def set_context_help(
     window: wx.Window,
     topics: dict[wx.Window, str],
@@ -53,18 +78,52 @@ def set_context_help(
     *,
     title: str = "Help",
 ) -> None:
-    """Associate concise help with controls; unmapped controls use dialog help."""
+    """Associate concise help with controls.
+
+    Every focusable control should have its own topic: F1 then says what that
+    control does, followed by ``fallback`` (the window's purpose).
+    tests/test_f1_help_coverage.py fails on a control without one.
+    """
+    topics.pop(None, None)  # first_child found nothing; keep the dict's identity
     window._context_help_topics = topics
     window._context_help_fallback = fallback
     window._context_help_title = title
 
 
+def _help_chain(window: wx.Window, focused: wx.Window | None) -> list[wx.Window]:
+    """The focused window and its parents, innermost first, ending at ``window``.
+
+    A focused window outside ``window`` yields ``[window]`` alone.
+    """
+    chain: list[wx.Window] = []
+    node = focused
+    while node is not None:
+        chain.append(node)
+        if node is window:
+            return chain
+        node = node.GetParent()
+    return [window]
+
+
 def context_help_for(window: wx.Window, focused: wx.Window | None = None) -> str:
-    """Return help for the focused control, or the window's sensible fallback."""
+    """Return help for the focused control, or the window's sensible fallback.
+
+    Topics are looked up in the window and in any panel between it and the
+    focused control that installed its own topics (an embedded calendar or
+    contact editor, for example). The focused control itself is tried first;
+    then its parents, so the inner part of a composite control (a collapsible
+    pane's header) answers with the composite's topic.
+    """
     if focused is None:
         focused = wx.Window.FindFocus()
-    topics = getattr(window, "_context_help_topics", {})
-    return topics.get(focused, getattr(window, "_context_help_fallback", ""))
+    chain = _help_chain(window, focused)
+    owners = [node for node in chain if hasattr(node, "_context_help_topics")]
+    for node in chain:
+        for owner in owners:
+            topic = owner._context_help_topics.get(node)
+            if topic:
+                return topic
+    return getattr(window, "_context_help_fallback", "")
 
 
 def show_context_help(window: wx.Window, focused: wx.Window | None = None) -> None:
@@ -75,7 +134,9 @@ def show_context_help(window: wx.Window, focused: wx.Window | None = None) -> No
         return
     fallback = getattr(window, "_context_help_fallback", "")
     if fallback and message != fallback:
-        message = f"About this window\n\n{fallback}\n\nAbout this control\n\n{message}"
+        # The QUILL family order: the focused control first, because that is
+        # what the user asked about, then the window's purpose.
+        message = f"About this control\n\n{message}\n\nAbout this window\n\n{fallback}"
     title = getattr(window, "_context_help_title", "Help")
     with ContextHelpDialog(window, title, message) as dialog:
         dialog.ShowModal()

@@ -26,7 +26,7 @@ import wx.lib.scrolledpanel
 
 from .choice_commit import bind_commit_choice
 from .contacts_editor import PREF_KINDS, ContactEditor
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 from .speech import announce
 from .timezone_picker import bind_choice_filter
 
@@ -273,7 +273,19 @@ class OrderedVisibilityDialog(wx.Dialog):
                      f"Use Hide selected {item} to move it to Hidden {items}. Select a hidden "
                      f"{item} and use Show selected {item} to move it back. At least one {item} "
                      "must remain visible. Choose OK to save or Cancel to discard changes.")
-        bind_context_help(self, {}, help_text, title=f"{title} Help")
+        bind_context_help(self, {
+            self.visible_items: f"The {items} shown, in order. Arrow keys select one for Move "
+                                f"up, Move down or Hide selected {item}.",
+            self.up_button: f"Move the selected {item} one place earlier.",
+            self.down_button: f"Move the selected {item} one place later.",
+            self.hide_button: f"Move the selected {item} to Hidden {items}. The last visible "
+                              f"{item} cannot be hidden.",
+            self.hidden_items: f"{items.capitalize()} not shown. Select one, then choose Show "
+                               f"selected {item}.",
+            self.show_button: f"Move the selected hidden {item} to the end of Visible {items}.",
+            **standard_buttons(self, ok=f"Use these {items} and this order.",
+                               cancel=f"Close and keep the {items} as they were."),
+        }, help_text, title=f"{title} Help")
 
     def _enable_buttons(self):
         index = self.visible_items.GetSelection()
@@ -610,7 +622,27 @@ class ContactEntryDialog(wx.Dialog):
         self._kind_changed(None)
         self.SetSize(self.FromDIP((480, 620)))
         self.SetMinSize(self.FromDIP((400, 420)))
-        bind_context_help(self, {}, "Choose an entry type, then enter its value or components. "
+        topics = {
+            self.kind: "Choose what kind of entry to add, such as an email, phone, address or "
+                       "birthday. The fields below change to match. When editing a staged "
+                       "entry the type is fixed.",
+            self.label: "Choose a standard label such as Work or Home, or type your own. For "
+                        "a social profile this is the service, such as LinkedIn.",
+            self.note_value: "Type the note. Enter starts a new line.",
+            self.line_value: "Type the value. For a birthday or date use YYYY-MM-DD, or MM-DD "
+                             "if the year is unknown. Enter chooses OK.",
+            **standard_buttons(
+                self,
+                ok="Stage this entry on the contact. If something is missing or not valid, "
+                   "a message says what and focus returns to that field.",
+                cancel="Close without adding or changing the entry.",
+            ),
+        }
+        for _label, control in self.components:
+            topics[control] = ("One part of a structured entry, named by the label before "
+                               "it, such as an address's street or city. Leave a part empty "
+                               "to omit it.")
+        bind_context_help(self, topics, "Choose an entry type, then enter its value or components. "
                           "For email, phone, address, URL, instant message, date and related name, select a standard label "
                           "or type a custom label. Enter birthdays and dates as YYYY-MM-DD, or "
                           "MM-DD if the year is unknown. For a social profile, choose or type the "
@@ -699,7 +731,22 @@ class NewContactDialog(wx.Dialog):
         self.SetSize(self.FromDIP((420, 360)))
         self.SetMinSize(self.FromDIP((360, 300)))
         bind_context_help(
-            self, {}, "Enter a given name or family name. Email and phone are optional. "
+            self, {
+                self.given_name: "The contact's first or given name. Enter this, the family "
+                                 "name, or both.",
+                self.family_name: "The contact's last or family name. Enter this, the given "
+                                  "name, or both.",
+                self.email: "An email address for the contact, if you have one. You can add "
+                            "more after it is created.",
+                self.phone: "A phone number for the contact, if you have one. You can add "
+                            "more after it is created.",
+                **standard_buttons(
+                    self,
+                    ok="Check the details, then go on to confirm creating the contact. Nothing "
+                       "is sent to iCloud before that confirmation.",
+                    cancel="Close without creating a contact.",
+                ),
+            }, "Enter a given name or family name. Email and phone are optional. "
             "The contact is sent to the selected iCloud address book only after confirmation.",
             title="New iCloud Contact Help",
         )
@@ -1228,6 +1275,36 @@ class _ContactsView:
                                   "to move to the results. Press Escape to clear the search.",
             self.clear_search_button: "Clear the contact search and show every contact.",
             self.load_button: "Open the selected contact and read its details.",
+            # The next eight are hidden command targets for the Contact actions
+            # menu and shortcuts; they still answer F1 if focus ever lands there.
+            self.refresh_button: "Download the contact list of this address book again. "
+                                 "Unsaved edits are discarded after confirmation.",
+            self.find_books_button: "Look up your iCloud address books again instead of "
+                                    "using the list found earlier in this session.",
+            self.reload_button: "Download the open contact again to see changes made "
+                                "elsewhere. Unsaved edits are discarded after confirmation.",
+            self.columns_button: "Choose which columns the contact list shows and their order.",
+            # Built only outside the picker, so looked up with getattr.
+            getattr(self, "delete_contact_button", None): (
+                "Permanently delete the open contact from iCloud after a confirmation. If it "
+                "changed on iCloud since you opened it, nothing is deleted."),
+            getattr(self, "export_contact_button", None): (
+                "Save the open contact as a vCard (.vcf) file to share or import into Outlook "
+                "and other apps. iCloud is not changed."),
+            getattr(self, "choose_photo_button", None): (
+                "Choose a picture file for the contact. The photo change is staged and sent "
+                "only when you save and confirm."),
+            getattr(self, "remove_photo_button", None): (
+                "Stage removing the contact's photo. It is removed from iCloud only when you "
+                "save and confirm."),
+            getattr(self, "save_photo_button", None): (
+                "Download the contact's photo and save it as a picture file. iCloud is not "
+                "changed."),
+            getattr(self, "revert_photo_button", None): (
+                "Undo a staged photo change or removal. The iCloud photo stays as it is."),
+            self.cancel_button: "Stop waiting for the current iCloud request. If it was a "
+                                "change, whether iCloud applied it is unknown; refresh to "
+                                "check.",
             self.new_contact_button: "Create a contact in the selected address book. Review "
                                      "the details and confirm before anything is sent.",
             self.details: "Details of the open contact, one per line. Arrow keys read them. "
@@ -3125,7 +3202,13 @@ class ContactsSignInDialog(wx.Dialog):
         bind_context_help(
             self,
             {self.email: "Enter your Apple Account email address.",
-             self.password: "Enter your app-specific password, not your main Apple Account password."},
+             self.password: "Enter your app-specific password, not your main Apple Account password.",
+             **standard_buttons(
+                 self,
+                 ok="Sign in to iCloud with this email and password. If sign-in fails, a "
+                    "message says why and this window stays open.",
+                 cancel="Close without connecting to iCloud.",
+             )},
             "Connect to iCloud contacts. Account storage is configured in Preferences.",
             title="iCloud Contacts Help",
         )
@@ -3195,6 +3278,12 @@ class ContactsBackupDialog(wx.Dialog):
 
         self.future = self.executor.submit(run)
         self.timer.Start(100)
+        bind_context_help(self, {
+            self.cancel: "Stop the backup after the current request. The button then reads "
+                         "Cancelling; pressing it again does nothing.",
+        }, "Saves your iCloud contacts to a vCard file. This window closes by itself when the "
+           "backup is done and says how many contacts were saved.",
+            title="Back Up iCloud Contacts Help")
         self.cancel.SetFocus()
 
     def on_cancel(self, _event):

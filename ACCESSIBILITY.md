@@ -45,3 +45,11 @@ meeting-folder sync are designed for keyboard and screen-reader use. Core
 actions preserve focus, expose meaningful control names and present warnings
 and state changes in readable text. Native Windows file dialogs and message
 boxes may provide their own help behavior rather than app-specific F1 help.
+
+F1 in any other window gives help for the focused control first, then the
+window's purpose. Every focusable control has its own help: when you add a
+control, add a topic for it to the window's `bind_context_help` (or
+`set_context_help`) dictionary; `context_help.standard_buttons` covers OK,
+Cancel, Close, Yes and No. `tests/test_f1_help_coverage.py` builds every
+window and fails on a control without a topic, and on a new window it does
+not yet build.

@@ -218,11 +218,10 @@ Menu commands that need a selected meeting or folder are disabled until one is
 selected; the palette shows unavailable commands with the reason they cannot
 run. Escape closes the palette. F6 displays the current status.
 
-Press F1 on a control in the main window, meeting or folder editor, command
-palette or local calendar for offline context help. F1 in the New Folder and
-Move Meeting dialogs gives dialog-level guidance. Help opens in a resizable
-window with selectable, read-only text, including window and control context
-when available. Use arrow keys to read, Tab to reach Close, and Escape to
+Press F1 on any control in any Perspective Meetings window for offline
+context help. Help first says what the focused control does, under "About
+this control", and then what the window is for, under "About this window".
+Help opens in a resizable window with selectable, read-only text. Use arrow keys to read, Tab to reach Close, and Escape to
 return to the previous control without saving or discarding your input.
 Help > User Guide opens a
 short in-app guide; Help > What's New summarizes the application. Help > Check

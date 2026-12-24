@@ -4,7 +4,7 @@ from datetime import timezone
 
 import wx
 
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 from .date_format import for_window
 from .diagnostics import log_event
 from .ics import calendar_event, write_new_event
@@ -44,6 +44,12 @@ class EventExportDialog(wx.Dialog):
                 self.inputs["start"]: f"Enter the UTC start as {self.date_format.label} HH:MM.",
                 self.inputs["end"]: f"Enter the UTC end as {self.date_format.label} HH:MM. "
                                     "The end must be later than the start.",
+                **standard_buttons(
+                    self,
+                    ok="Check the times and show a preview to confirm. After you confirm, "
+                       "you choose where to save the .ics file.",
+                    cancel="Close without creating a file.",
+                ),
             },
             "Create an iCalendar event containing the saved meeting link. Choose OK to "
             "preview and confirm before selecting a new file, or Cancel to leave without saving.",

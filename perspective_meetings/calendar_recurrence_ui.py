@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 import wx
 
 from .calendar_recurrence import MAX_RESULTS, local_rows, sort_rows, validate_range
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 
 
 class RecurringEventsDialog(wx.Dialog):
@@ -105,6 +105,8 @@ class RecurringEventsDialog(wx.Dialog):
             self.status: "Read loading status and any unsupported or uninspected events.",
             self.results: "Read-only recurring event rows. Press Enter for details and any error.",
             self.details: "Show details of the selected recurring event or unsupported case.",
+            **standard_buttons(self, close="Close this window and return to the calendar. "
+                                           "A load still running is cancelled."),
         }, "Browse recurring events without changing them.", title="Recurring events help")
         self.source.SetFocus()
 

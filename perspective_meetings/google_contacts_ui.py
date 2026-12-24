@@ -9,7 +9,7 @@ from threading import Event
 
 import wx
 
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 from .google_auth import (
     GoogleAuthError,
     GooglePermissionsError,
@@ -197,7 +197,31 @@ class ContactEntryDialog(wx.Dialog):
         if self.unsafe:
             self.FindWindow(wx.ID_OK).Enable(False)
         self.Bind(wx.EVT_BUTTON, self.on_ok, id=wx.ID_OK)
-        bind_context_help(self, {}, "Edit this entry and choose OK to keep the draft. "
+        topics = {}
+        for key, control in self.controls.items():
+            if key == "current":
+                topics[control] = ("Whether this is a current organization: Yes, No, or Not "
+                                   "specified to leave it unset.")
+            elif "." in key:
+                date_key, component = key.split(".")
+                topics[control] = (f"The {component} of the {_human(date_key).lower()}, as a "
+                                   "whole number. Leave it blank or enter 0 if unknown.")
+            elif key == "fullTimeEquivalentMillipercent":
+                topics[control] = ("How much of full time this role is, in thousandths of a "
+                                   "percent: 100000 is full time. Leave it blank if unknown.")
+            else:
+                label = ("birthday text" if field == "birthdays" and key == "text"
+                         else _human(key).lower())
+                topics[control] = (f"Edit this entry's {label}. Leave it blank to remove it"
+                                   + (". Enter starts a new line." if control.IsMultiLine()
+                                      else "."))
+        topics.update(standard_buttons(
+            self,
+            ok="Keep these changes in the contact draft. If a value is not valid, a message "
+               "says why and the window stays open.",
+            cancel="Close and leave the entry as it was.",
+        ))
+        bind_context_help(self, topics, "Edit this entry and choose OK to keep the draft. "
                           "No changes are sent to Google until the final confirmation.",
                           title="Contact Entry Help")
 
@@ -293,6 +317,12 @@ class ContactEditorDialog(wx.Dialog):
             self.add: "Add an entry to the selected field.",
             self.edit: "Edit the selected entry.",
             self.remove: "Remove the selected entry from the draft.",
+            **standard_buttons(
+                self,
+                ok="Keep these edits. Nothing is sent to Google until you review and confirm "
+                   "the contact.",
+                cancel="Close and discard the edits made in this window.",
+            ),
         }, "Choose a field and manage its entries. Changes are not sent until "
            "you review and confirm the contact.",
             title="Google Contact Editor Help")
@@ -399,6 +429,12 @@ class ContactGroupsDialog(wx.Dialog):
             self.choices: "Use arrows and Space to select or clear user-created groups.",
             self.protected: "System, unavailable, duplicate, or otherwise unsafe memberships "
                             "are retained and cannot be changed here.",
+            **standard_buttons(
+                self,
+                ok="Check that at least one group remains, then go on to review the change. "
+                   "Nothing is sent to Google before you confirm it.",
+                cancel="Close and keep the contact's groups as they are.",
+            ),
         }, "Edit user-created contact group memberships. Review and confirm before saving.",
             title="Contact Groups Help")
 
@@ -439,7 +475,15 @@ class DraftGroupsDialog(wx.Dialog):
         root.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.ALL | wx.EXPAND, 8)
         self.SetSizer(root)
         self.SetSize(self.FromDIP((600, 450)))
-        bind_context_help(self, {self.choices: "Use arrows and Space to select groups."},
+        bind_context_help(self, {
+            self.choices: "Use arrows and Space to select groups.",
+            **standard_buttons(
+                self,
+                ok="Use the checked groups for the new contact. It is created only after you "
+                   "confirm.",
+                cancel="Close and keep the groups chosen before.",
+            ),
+        },
                           "Choose user-created groups for the new contact; creation requires confirmation.",
                           title="New Contact Groups Help")
 
@@ -476,6 +520,12 @@ class ContactPrimaryDialog(wx.Dialog):
         bind_context_help(self, {
             self.field: "Choose the contact field whose primary entry you want to change.",
             self.entries: "Choose an entry, then choose OK to review the change.",
+            **standard_buttons(
+                self,
+                ok="Go on to review making the selected entry primary. Nothing is sent to "
+                   "Google before you confirm.",
+                cancel="Close and keep the current primary entry.",
+            ),
         }, "Choose a contact-source primary value. The change requires confirmation.",
             title="Primary Contact Value Help")
 
@@ -613,6 +663,11 @@ class GoogleContactsDialog(wx.Dialog):
             self.remove_photo_button: "Confirm removing the contact photo. "
                                       "Google photo changes do not have version protection.",
             self.delete_button: "Review and separately confirm permanently deleting the selected Google contact.",
+            self.status: "What is happening now, and the result or error of the last action. "
+                         "F6 reads it from anywhere in this window.",
+            self.close_button: "Close Google Contacts. While a request is running, the first "
+                               "press asks it to stop and the window stays open until it "
+                               "finishes.",
         }, "Google Contacts. Press F6 to hear status. F1 does not access Google.",
             title="Google Contacts Help")
         self._enable()

@@ -78,6 +78,16 @@ class GoogleConsentDialog(wx.Dialog):
         self.Bind(wx.EVT_CLOSE, self._on_close)
         self.Bind(wx.EVT_BUTTON, lambda _event: self.EndModal(wx.ID_YES), self.yes_button)
         self.Bind(wx.EVT_BUTTON, lambda _event: self.EndModal(wx.ID_NO), self.no_button)
+        bind_context_help(self, {
+            self.details: "The full disclosure: what Google will let Perspective Meetings "
+                          "read and change, and what is stored on this PC. Read it line by "
+                          "line before answering.",
+            self.yes_button: "Agree to this data use and these permissions, and continue to "
+                             "Google sign-in in your browser.",
+            self.no_button: "Do not agree. Nothing is requested from Google. This is the "
+                            "default button, and Escape does the same.",
+        }, "Asks whether you agree to Google's permissions and this app's data use before "
+           "signing in.", title="Google Consent Help")
         self.details.SetFocus()
 
     def _on_init(self, event):

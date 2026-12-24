@@ -8,7 +8,7 @@ from urllib.parse import quote
 import wx
 
 from . import __version__
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 
 SUPPORT_EMAIL = "support@community-access.org"
 MAILTO_LIMIT = 1800
@@ -172,6 +172,8 @@ class SupportDialog(wx.Dialog):
             copy: "Copy the complete message for use in webmail or another mail app.",
             send: "Open your mail program with a draft. You must send it there.",
             self.preview: "Read-only preview of the complete support message.",
+            **standard_buttons(self, cancel="Close without opening a draft or copying "
+                                            "anything. What you typed is not kept."),
         }, "Write to support. Nothing is sent until you send the draft in your mail program.",
             title="Support Help")
         self.refresh_preview()

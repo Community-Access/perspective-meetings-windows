@@ -921,6 +921,15 @@ def test_calendar_creation_cancellation_does_not_create(monkeypatch):
             def ShowModal(self):
                 return wx.ID_CANCEL
 
+            def GetChildren(self):
+                return []
+
+            def FindWindow(self, _id):
+                return None
+
+            def Bind(self, *_args, **_kwargs):
+                pass
+
         calls = []
         monkeypatch.setattr(wx, "TextEntryDialog", CancelDialog)
         monkeypatch.setattr(dialog, "_start", lambda *_args: calls.append("started"))
@@ -950,6 +959,15 @@ def test_calendar_creation_refreshes_and_selects_created_calendar(monkeypatch):
 
             def ShowModal(self):
                 return wx.ID_OK
+
+            def GetChildren(self):
+                return []
+
+            def FindWindow(self, _id):
+                return None
+
+            def Bind(self, *_args, **_kwargs):
+                pass
 
             def GetValue(self):
                 return "New calendar"

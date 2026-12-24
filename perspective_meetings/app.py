@@ -13,7 +13,13 @@ import wx
 from . import __version__, features
 from .commands import Command
 from .confirmations import confirm
-from .context_help import bind_context_help, handle_context_help_key, set_context_help
+from .context_help import (
+    bind_context_help,
+    first_child,
+    handle_context_help_key,
+    set_context_help,
+    standard_buttons,
+)
 from .folder_sync_integration import FolderSyncIntegration
 from .icons import icon_bundle
 from .library import Library, validate_url
@@ -136,10 +142,10 @@ contain private links and are not encrypted.
 Press Ctrl+Shift+P to search all commands by name or shortcut. Unavailable
 commands show why they cannot run. Use the arrow keys to choose a command and
 Enter to run it. F6 reads the current status.
-Press F1 for help with the focused control. Help > User Guide opens these
-instructions, and Help > What's New summarizes current features and known
-limitations. The detailed guide is USER-GUIDE.md in a source checkout or
-beside the executable in a packaged build.
+Press F1 for help with the focused control, then the window. Help > User
+Guide opens these instructions, and Help > What's New summarizes current
+features and known limitations. The detailed guide is USER-GUIDE.md in a
+source checkout or beside the executable in a packaged build.
 Closing the application saves completed changes.
 
 Help > Get Help from Support (Ctrl+Alt+F2) prepares an email in your own mail
@@ -308,6 +314,13 @@ class MeetingDialog(wx.Dialog):
                                "detection does not verify that a link is safe.",
                 self.folder: "Choose where this meeting appears. Top level keeps it outside "
                              "a folder.",
+                **standard_buttons(
+                    self,
+                    ok="Save this meeting to your library and close the window. If the name "
+                       "or link is not valid, the window stays open and says why.",
+                    cancel="Close without saving. The library keeps the meeting as it was; "
+                           "nothing you typed here is kept.",
+                ),
             },
             "This window creates or edits one meeting. Choose OK to save or Cancel to leave "
             "the library unchanged. F1 never saves or clears your current entries."
@@ -547,6 +560,12 @@ class FolderDialog(wx.Dialog):
                 self.name: "Enter the folder name. Names must be unique within the parent folder.",
                 self.parent_choice: "Choose the parent folder, or Top level. A folder cannot be "
                                     "placed inside itself or one of its subfolders.",
+                **standard_buttons(
+                    self,
+                    ok="Save the new name and parent folder. If the name is already used in "
+                       "that folder, the window stays open and says so.",
+                    cancel="Close without renaming or moving the folder.",
+                ),
             },
             "Rename or move this folder. Its meetings and subfolders stay inside it. "
             "Choose OK to save or Cancel to leave it unchanged.",
@@ -855,6 +874,13 @@ class PreferencesDialog(wx.Dialog):
                     "permissions and the saved Google account."}
                    if self.google_account_button is not None else {}),
                 self.reset_confirmations: "Show confirmations again for actions you chose to skip.",
+                **standard_buttons(
+                    self,
+                    ok="Save these preferences. A change to Google integrations takes effect "
+                       "after you restart the app.",
+                    cancel="Close without saving any preference changed here. Account and "
+                           "folder sync settings opened from this window save on their own.",
+                ),
             },
             "Choose optional tray behavior and whether to register this app to start at "
             "sign-in for your Windows user. Configure reminder delivery, event scope, and "
@@ -995,6 +1021,12 @@ class Palette(wx.Dialog):
                              "Use Down to move to the results.",
                 self.results: "Choose a command with the arrow keys, then press Enter. "
                               "Unavailable commands explain what is needed.",
+                **standard_buttons(
+                    self,
+                    ok="Run the selected command and close the palette. An unavailable "
+                       "command says what it needs instead of running.",
+                    cancel="Close the palette without running a command.",
+                ),
             },
             "The command palette filters available actions. Choose OK or press Enter to run "
             "the selected command; Cancel returns without running one.",
@@ -1176,6 +1208,15 @@ class MainFrame(wx.Frame):
                                              "registered Windows handler. Links may contain passwords.",
                 self.folder_sync.button: "Request a meeting folder sync check. Open Preferences "
                                          "to configure or resume sync.",
+                self.folder_sync.read_status_button: (
+                    "Show the current meeting folder sync status in a message. It does not "
+                    "start a sync."
+                ),
+                self.folder_sync.review_button: (
+                    "Review meetings and folders that changed on two devices and choose which "
+                    "version to keep. It is available only when there are conflicts; "
+                    "Ctrl+Shift+R does the same."
+                ),
             },
             "Perspective Meetings main window. Use Location and Search to find meetings, "
             "then select one for Details or Join Meeting. Open Help > User Guide for the full "
@@ -1761,7 +1802,18 @@ class MainFrame(wx.Frame):
         folder_id = None
         with wx.TextEntryDialog(self, "Folder name:", "New Folder") as dialog:
             bind_context_help(
-                dialog, {},
+                dialog, {
+                    first_child(dialog, wx.TextCtrl): (
+                        "Type the new folder's name. It must not match another folder in the "
+                        "same place."
+                    ),
+                    **standard_buttons(
+                        dialog,
+                        ok="Create the folder. If the name cannot be used, a message says why "
+                           "and this window stays open so you can change it.",
+                        cancel="Close without creating a folder.",
+                    ),
+                },
                 "Enter a folder name and choose OK to create it in the selected folder, "
                 "or at the top level if no folder is selected. Cancel leaves it unchanged.",
                 title="New Folder Help",
@@ -1851,7 +1903,17 @@ class MainFrame(wx.Frame):
         choices = ["Top level"] + [self.folder_path(f["id"]) for f in self.folders]
         with wx.SingleChoiceDialog(self, "Choose a destination:", "Move Meeting", choices) as dialog:
             bind_context_help(
-                dialog, {},
+                dialog, {
+                    first_child(dialog, wx.ListBox): (
+                        "Use the arrow keys to choose where the meeting goes. Top level keeps "
+                        "it outside every folder."
+                    ),
+                    **standard_buttons(
+                        dialog,
+                        ok="Move the meeting to the selected folder.",
+                        cancel="Close without moving the meeting.",
+                    ),
+                },
                 "Choose the destination folder and select OK to move the meeting. "
                 "Choose Cancel to leave it where it is.",
                 title="Move Meeting Help",
@@ -2502,6 +2564,8 @@ class MainFrame(wx.Frame):
                 {
                     text: "This read-only guide contains offline instructions and keyboard "
                           "shortcuts. F1 does not close the guide.",
+                    **standard_buttons(dialog, ok="Close the guide and return to the main "
+                                                  "window. Escape does the same."),
                 },
                 "This is the offline user guide. Read the instructions, then choose OK or "
                 "press Escape to return to the application.",
@@ -2525,6 +2589,8 @@ class MainFrame(wx.Frame):
                 {
                     text: "This offline summary lists implemented features and known "
                           "limitations. It does not check for or install updates.",
+                    **standard_buttons(dialog, ok="Close What's New and return to the main "
+                                                  "window. Escape does the same."),
                 },
                 "This is the offline What's New summary. Choose OK or press Escape to return.",
                 title="What's New Help",
@@ -2591,6 +2657,8 @@ class MainFrame(wx.Frame):
             root.Add(dialog.CreateStdDialogButtonSizer(wx.CLOSE), 0, wx.EXPAND | wx.ALL, 10)
             dialog.SetSizer(root)
             dialog.SetSize(self.FromDIP((680, 550)))
+            help_topics.update(standard_buttons(
+                dialog, close="Close About and return to the main window. Escape does the same."))
             bind_context_help(
                 dialog, help_topics,
                 "Read the partnership attribution and choose a link to learn more. "

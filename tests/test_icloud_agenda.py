@@ -528,6 +528,12 @@ def test_password_dialog_cancel_and_nonpersistent_entry(tmp_path, monkeypatch):
             return "temporary-secret"
         def SetValue(self, value):
             cleared.append(value)
+        def GetChildren(self):
+            return []
+        def FindWindow(self, _id):
+            return None
+        def Bind(self, *_args, **_kwargs):
+            pass
 
     monkeypatch.setattr(wx, "PasswordEntryDialog", PasswordDialog)
     try:

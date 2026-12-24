@@ -8,7 +8,7 @@ from threading import Event
 
 import wx
 
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 from .date_format import for_window
 
 
@@ -63,6 +63,13 @@ class BackupOptionsDialog(wx.Dialog):
             self.contacts: "Include iCloud contacts in an unencrypted vCard file.",
             self.first: "The first event date to include, in the displayed date format.",
             self.last: "The last event date to include, in the displayed date format.",
+            **standard_buttons(
+                self,
+                ok="Check your choices, then choose where to save the ZIP file. If iCloud "
+                   "items are included and no password is saved, you are asked to sign in "
+                   "first.",
+                cancel="Close without making a backup.",
+            ),
         }, "Choose which data to back up. Event dates are inclusive. The backup is not encrypted.",
             title="Back Up Help")
         self.meetings.SetFocus()
@@ -138,6 +145,12 @@ class RestoreOptionsDialog(wx.Dialog):
                 + sync_warning
             ),
             self.local_events: "Replace the entire local calendar with the backed-up date range.",
+            **standard_buttons(
+                self,
+                ok="Go on to review what will be replaced. Nothing is replaced until you "
+                   "confirm that review.",
+                cancel="Close without restoring anything. Your current data stays as it is.",
+            ),
         }, "Choose local data to replace. This does not restore or change iCloud.",
             title="Restore Backup Help")
         (self.meetings if meetings else self.local_events if local_events else restore).SetFocus()
@@ -174,6 +187,12 @@ class BackupProgressDialog(wx.Dialog):
         self.Bind(wx.EVT_TIMER, self.on_finish, self.timer)
         self.future = self.executor.submit(operation, self.cancelled.is_set)
         self.timer.Start(100)
+        bind_context_help(self, {
+            self.cancel: "Ask the work to stop. It finishes the step it is on first, so this "
+                         "window can stay open briefly afterwards. The button turns off once "
+                         "you have chosen it.",
+        }, "Shows that a backup or restore is running. It closes by itself when the work is "
+           "done, and then says what happened.", title="Progress Help")
         self.cancel.SetFocus()
 
     def on_cancel(self, event):

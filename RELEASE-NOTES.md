@@ -38,6 +38,10 @@ and the app acts when you press Enter, Space, F2 or a shortcut.
 
 ### Fixed in this release
 
+- F1 now answers for every control in every window, reading what the
+  control does first and then what the window is for. Before, about 170
+  controls, including most OK, Cancel and Close buttons and the contact
+  editor's fields, only repeated the window's description.
 - Opening iCloud Contacts no longer freezes the window, and the list, search
   and address book stay usable while contacts load.
 - Arrowing through contacts, calendar views, calendar sources and address

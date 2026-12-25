@@ -192,6 +192,9 @@ exports are not encrypted.
 
 WHATS_NEW = """What's New in Perspective Meetings for Windows
 
+2.1.2: every program file in the download is now signed, so QuillVille can
+install the portable edition; nothing changes in how the app works.
+
 2.1.1 is build 2 of 2.1.0, with a new number so updates can offer it;
 nothing changes in how the app works.
 

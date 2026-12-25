@@ -50,31 +50,42 @@ def test_signed_build_signs_payload_before_archiving_and_installer(tmp_path, mon
     monkeypatch.setattr(sys, "argv", ["build.py", "--output", str(output), "--installer",
                                     "--iscc", str(iscc), "--signer", str(signer)])
     calls = []
+    binaries = ("Perspective Meetings.exe", "_internal/python314.dll", "_internal/VCRUNTIME140.dll",
+                "_internal/wx/wxbase332u_vc140_x64.dll", "_internal/helper.EXE")
 
     def run(command, **kwargs):
         calls.append(command)
         if "-m" in command:
             application = output / "dist" / "Perspective Meetings"
             application.mkdir(parents=True)
-            (application / "Perspective Meetings.exe").write_bytes(b"unsigned")
+            (application / "_internal" / "wx").mkdir(parents=True)
+            for binary in binaries:
+                (application / binary).write_bytes(b"unsigned")
+            (application / "_internal" / "wx" / "_core.pyd").write_bytes(b"unsigned")
         elif "sign" in command:
-            # Only our executable is signed; vendor DLLs keep their makers' signatures.
-            assert command[-1] == str(output / "dist" / "Perspective Meetings"
-                                      / "Perspective Meetings.exe")
-            (output / "dist" / "Perspective Meetings" / "Perspective Meetings.exe").write_bytes(
-                b"signed")
+            # Every .exe and .dll is signed, vendors' included, before packaging.
+            application = output / "dist" / "Perspective Meetings"
+            assert sorted(command[3:]) == sorted(str(application / b) for b in binaries)
+            for path in command[3:]:
+                Path(path).write_bytes(b"signed")
+        elif "verify" in command and "setup.exe" not in command[-1]:
+            application = output / "dist" / "Perspective Meetings"
+            assert sorted(command[3:]) == sorted(str(application / b) for b in binaries)
         elif command[0] == str(iscc):
             assert "/DSign" in command
             assert any(argument.startswith("/Squilltrusted=") for argument in command)
             assert (output / "dist" / "Perspective Meetings" / "Perspective Meetings.exe").read_bytes() == b"signed"
-            (output / "Perspective-Meetings-2.1.1-setup.exe").touch()
+            (output / "Perspective-Meetings-2.1.2-setup.exe").touch()
         assert kwargs["check"]
 
     monkeypatch.setattr(script["subprocess"], "run", run)
     main()
 
-    with ZipFile(output / "Perspective-Meetings-2.1.1-portable.zip") as archive:
-        assert archive.read("Perspective Meetings/Perspective Meetings.exe") == b"signed"
+    with ZipFile(output / "Perspective-Meetings-2.1.2-portable.zip") as archive:
+        for binary in binaries:
+            assert archive.read(f"Perspective Meetings/{binary}") == b"signed", binary
+        # A .pyd is neither an .exe nor a .dll and is left as its maker built it.
+        assert archive.read("Perspective Meetings/_internal/wx/_core.pyd") == b"unsigned"
     assert any("verify" in command and "setup.exe" in command[-1] for command in calls)
     assert not any("sign-tree" in command for command in calls)
     installer_script = (windows / "packaging" / "installer.iss").read_text(encoding="utf-8")

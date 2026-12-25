@@ -4,6 +4,20 @@ The Windows companion is developed in partnership with Techopolis, whose
 original work and innovation made it possible. See the
 [partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis).
 
+## Windows 2.1.2 (2026-12-25)
+
+It has no new features and changes nothing in your meetings, calendar,
+contacts or settings.
+
+### Fixed
+
+- Every program in the download is now signed, so QuillVille can install
+  the portable edition. Before, only Perspective Meetings.exe was signed, and
+  QuillVille refused the portable ZIP with "the download could not be
+  verified". Every .exe and .dll in the portable ZIP and in the installed
+  app now carries the Perspective Meetings signature, as do the installer and
+  its uninstaller.
+
 ## Windows 2.1.1 (2026-12-24)
 
 Build 2 of Windows 2.1.0. It has no new features and changes nothing in your

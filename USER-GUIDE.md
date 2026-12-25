@@ -1,6 +1,6 @@
 # Perspective Meetings for Windows user guide
 
-This guide covers Perspective Meetings for Windows 2.1.1. It is a local
+This guide covers Perspective Meetings for Windows 2.1.2. It is a local
 meeting-link library with a separate daily calendar. It does not require
 Outlook or a Microsoft account.
 
@@ -59,9 +59,10 @@ before opening.
 
 ## Run the application
 
-Choose the [Windows installer](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.1.1/Perspective-Meetings-2.1.1-setup.exe)
-or the [portable ZIP](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.1.1/Perspective-Meetings-2.1.1-portable.zip).
-The installer and the app inside the portable ZIP are digitally signed.
+Choose the [Windows installer](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.1.2/Perspective-Meetings-2.1.2-setup.exe)
+or the [portable ZIP](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.1.2/Perspective-Meetings-2.1.2-portable.zip).
+The installer, the program it installs and every program file in the portable
+ZIP are digitally signed.
 
 To install, open the installer and follow its instructions, then open
 Perspective Meetings from the Start menu. To use the portable edition, extract

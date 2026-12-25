@@ -108,10 +108,12 @@ Approved by Jeff on 2026-12-23.
    `_internal/x_wr_timezone.py`, and the frozen self-check confirms they load
    from source files.
 5. **libiconv in lxml: accepted** with its notice, which now says why.
-6. **Signing: only our own files.** `build.py` signs `Perspective Meetings.exe`
-   and Inno Setup signs the installer and its uninstaller. Every other DLL and
-   `.pyd` ships as its maker left it: Python's and Microsoft's are signed by
-   them, the rest are unsigned.
+6. **Signing: every `.exe` and `.dll` (since 2.1.2).** Up to 2.1.1, `build.py`
+   signed only `Perspective Meetings.exe`, and QuillVille refused the portable
+   ZIP because 22 of its 108 programs were unsigned or signed by their makers.
+   From 2.1.2 `build.py` signs every `.exe` and `.dll` in the build, third-party
+   ones included, as QUILL's own builds do, and Inno Setup signs the installer
+   and its uninstaller. `.pyd` files ship as their makers left them.
 
 ## Unused code removed
 

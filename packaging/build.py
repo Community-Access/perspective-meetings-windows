@@ -65,6 +65,15 @@ def check_release_contents(application):
         raise RuntimeError("The NVDA controller client is missing from the build.")
 
 
+SIGNED_SUFFIXES = (".exe", ".dll")
+
+
+def signable_binaries(application):
+    """Every .exe and .dll in the build, sorted: what a signed build signs."""
+    return sorted(path for path in application.rglob("*")
+                  if path.is_file() and path.suffix.lower() in SIGNED_SUFFIXES)
+
+
 def add_speech_license_notes(destination):
     """accessible_output2 ships NVDA's controller client (LGPL-2.1) without its
     text; Prism ships the same text, so place a copy beside accessible_output2."""
@@ -315,16 +324,21 @@ def main():
 
     sign_env = os.environ.copy()
     sign_env.update(QUILL_SIGN_VERSION=app_version, QUILL_SIGN_DEV="0",
-                    QUILL_SIGN_REQUIRED="1")
+                    QUILL_SIGN="1", QUILL_SIGN_REQUIRED="1")
     if signer:
-        # Only our own file carries our signature. Every other DLL and .pyd is a
-        # vendor's and ships as its maker left it: signed by them or unsigned.
+        # Every .exe and .dll we ship carries our signature, vendors' included
+        # (Microsoft's runtime, Python's, wx, Prism, the NVDA client, pywin32),
+        # as QUILL's own builds do. QuillVille refuses a portable ZIP in which any
+        # .exe or .dll is unsigned or signed by anyone else: 2.1.1 signed only the
+        # launcher and was refused. Signing happens before the portable copy and
+        # the installer are made, so both editions carry the signed files.
         executable = application / f"{NAME}.exe"
         if not executable.is_file():
             raise RuntimeError("The application executable is missing before signing.")
-        subprocess.run([sys.executable, str(signer), "sign", str(executable)],
+        binaries = [str(path) for path in signable_binaries(application)]
+        subprocess.run([sys.executable, str(signer), "sign", *binaries],
                        check=True, cwd=WINDOWS, env=sign_env)
-        subprocess.run([sys.executable, str(signer), "verify", str(executable)],
+        subprocess.run([sys.executable, str(signer), "verify", *binaries],
                        check=True, cwd=WINDOWS, env=sign_env)
 
     portable_root = output / "portable"

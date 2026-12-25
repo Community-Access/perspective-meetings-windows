@@ -101,7 +101,7 @@ def test_preview_is_exact_and_redacts_private_text(dialog):
 
     subject, body = dialog._content()
     preview = dialog.preview.GetValue()
-    assert subject == "[Perspective Meetings for Windows 2.1.1] Meeting problem"
+    assert subject == "[Perspective Meetings for Windows 2.1.2] Meeting problem"
     assert "[SECRET]" in body
     assert "[MEETING-LINK]" in body
     assert "[PATH]" in body

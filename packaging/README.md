@@ -44,10 +44,13 @@ Run the first command for the portable and one-folder development builds.
 Run the second only if you also need an installer and have Inno Setup at
 the supplied path; adjust that path for your machine. The third uses the
 existing QUILL signer and requires an authorized Azure Trusted Signing
-credential and its toolchain. It signs only Perspective Meetings' own files
-(the executable, then the installer and its uninstaller); every other DLL keeps
-its maker's signature or ships unsigned. It fails if signing or verification
-fails.
+credential and its toolchain. It signs every `.exe` and `.dll` in the build,
+third-party ones included (Microsoft's runtime, Python's, wx, Prism, the NVDA
+client, pywin32), before the portable ZIP and the installer are made, then the
+installer and its uninstaller, as QUILL's own builds do. QuillVille refuses a
+portable ZIP in which any `.exe` or `.dll` is not signed by the publisher, which
+is why 2.1.1's portable edition could not be installed from it. `.pyd` files
+are left as their makers built them. It fails if signing or verification fails.
 Use separate, new
 output directories as shown. If a command reports a missing dependency or
 license, correct the named prerequisite in the same Python environment and

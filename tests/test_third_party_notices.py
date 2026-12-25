@@ -75,8 +75,8 @@ def test_writes_notice_with_header_and_every_component(notices, application):
     assert "Perspective-Meetings-MIT.txt\n  Licence" not in text
     assert b"\r\n" in target.read_bytes()  # Notepad-friendly line endings
     # Where the LGPL sources are, and the written offer.
-    assert "Perspective-Meetings-2.1.1-lgpl-sources.zip" in text
-    assert "releases/tag/v2.1.1" in text and "support@community-access.org" in text
+    assert "Perspective-Meetings-2.1.2-lgpl-sources.zip" in text
+    assert "releases/tag/v2.1.2" in text and "support@community-access.org" in text
     for gone in ("dolapi", "SAAPI32", "PCTKUSR", "ZDSRAPI", "x265", "OpenBLAS"):
         assert gone not in text, gone
 

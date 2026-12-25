@@ -1,5 +1,10 @@
 # What's new in Perspective Meetings for Windows
 
+## Windows 2.1.2
+
+Every program in the download is now signed, so QuillVille can install the
+portable edition. Nothing changes in how the app works.
+
 ## Windows 2.1.1
 
 Build 2 of 2.1.0, with a new number so that update checks and QuillVille can

@@ -1,5 +1,31 @@
 # Perspective Meetings for Windows release notes
 
+## Perspective Meetings for Windows 2.1.2
+
+**Every program in the download is now signed.**
+
+This is the same app as 2.1.1. There is nothing new to learn and nothing to
+set up again: your meetings, calendar, contacts and settings stay as they are.
+
+### Why a new number
+
+QuillVille checks every program inside a portable download before it installs
+it. In 2.1.1 only Perspective Meetings.exe was signed, so QuillVille refused
+the portable edition with "the download could not be verified". In 2.1.2 every
+.exe and .dll in the portable ZIP and in the installer is signed, so QuillVille
+installs either edition.
+
+- **If QuillVille would not install the portable edition**, try again: it now
+  offers 2.1.2.
+- **If 2.1.1 is already working for you**, 2.1.2 changes nothing you will
+  notice. Installing it is optional.
+
+### Installing
+
+Close Perspective Meetings first, then run the installer. It installs over
+2.1.1 and keeps your data. For the portable edition, extract the new ZIP to a
+new folder and copy your `data` folder into it.
+
 ## Perspective Meetings for Windows 2.1.1
 
 **Build 2 of 2.1.0.**

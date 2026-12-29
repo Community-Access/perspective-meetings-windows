@@ -104,9 +104,10 @@ def test_validation_and_current_source_selection(app, monkeypatch):
         dialog.Destroy()
 
 
-def test_unsupported_current_source_does_not_silently_search_different_source(app, monkeypatch):
+@pytest.mark.parametrize("source", ["Google", "DAV"])
+def test_unsupported_current_source_does_not_silently_search_different_source(app, monkeypatch, source):
     monkeypatch.setattr(calendar_search, "search_events", lambda *_a, **_kw: pytest.fail("search"))
-    dialog = dialog_for(app, source="Google")
+    dialog = dialog_for(app, source=source)
     try:
         dialog.on_search(None)
         assert "cannot be searched" in dialog.status.GetValue()

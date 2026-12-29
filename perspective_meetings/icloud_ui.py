@@ -1222,16 +1222,19 @@ class ICloudDialog(wx.Dialog):
         self.EndModal(wx.ID_CANCEL)
 
 
-def open_icloud(parent, meeting=None, calendar_url=None, *, require_session=False):
+def open_icloud(parent, meeting=None, calendar_url=None, *, require_session=False,
+                account_override=None):
     from .icloud_account import account_for_window
 
     owner = parent
     while owner is not None and not hasattr(owner, "icloud_calendar_session"):
         owner = owner.GetParent()
+    if account_override is not None:
+        owner = None
     if require_session and (owner is None or owner.icloud_calendar_session is None
                             or not owner.preferences.icloud_draft_after_meeting):
         return
-    account = account_for_window(parent)
+    account = account_override if account_override is not None else account_for_window(parent)
     with ICloudDialog(parent, meeting=meeting, account=account, calendar_url=calendar_url,
                       session_owner=owner) as dialog:
         session = owner.icloud_calendar_session if owner is not None else None

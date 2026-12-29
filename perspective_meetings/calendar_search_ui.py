@@ -51,7 +51,7 @@ class CalendarSearchDialog(wx.Dialog):
 
     def __init__(self, parent, store, data_dir, current_source, current_date,
                  date_formatter=None, session=None):
-        if current_source not in ("Local", "iCloud", "Combined", "All", "Google", "Outlook"):
+        if current_source not in ("Local", "iCloud", "Combined", "All", "Google", "Outlook", "DAV"):
             raise ValueError("Choose a supported calendar view.")
         if type(current_date) is not date:
             raise ValueError("Choose a valid calendar date.")

@@ -423,10 +423,11 @@ class GoogleBetaService:
         raise ValueError("Unknown operation.")
 
 class GoogleBetaDialog(wx.Dialog):
-    def __init__(self, parent, data_dir, *, service=None):
+    def __init__(self, parent, data_dir, *, service=None, expected_destination=None):
         super().__init__(parent, title="Google Calendar",
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.service = service or GoogleBetaService(data_dir)
+        self.expected_destination = expected_destination
         self.auth = None
         self.calendars = self.events = ()
         self._closed = False
@@ -1092,11 +1093,36 @@ class GoogleBetaDialog(wx.Dialog):
             if action == "connect":
                 self.auth, self.calendars = result
                 self.calendar_choice.Clear()
+                if self.expected_destination is not None:
+                    expected_account, expected_calendar = self.expected_destination
+                    try:
+                        matched_account = self.auth.account_subject() == expected_account
+                    except (AttributeError, GoogleAuthError, ValueError):
+                        matched_account = False
+                    if not matched_account:
+                        self.auth = None
+                        self.calendars = ()
+                        self.status.SetLabel(
+                            "The default Google account is unavailable or changed; no event was created.")
+                        self._enable()
+                        return
                 for item in self.calendars:
                     self.calendar_choice.Append(
                         f"{_text(item.get('summary'), 200) or '(Unnamed calendar)'} — "
                         f"{_text(item.get('accessRole'), 60)} — ID: {_text(item.get('id'), 300)}")
                 if self.calendars:
+                    if self.expected_destination is not None:
+                        selected = next((index for index, item in enumerate(self.calendars)
+                                         if item.get("id") == expected_calendar), None)
+                        if selected is None:
+                            self.status.SetLabel(
+                                "The default Google calendar is unavailable; no event was created.")
+                            self._enable()
+                            return
+                        self.calendar_choice.SetSelection(selected)
+                        self.status.SetLabel("Connected to the default Google calendar.")
+                        self._enable()
+                        return
                     primary = next((index for index, item in enumerate(self.calendars)
                                     if item.get("primary") is True or item.get("id") == "primary"), None)
                     writable = next((index for index, item in enumerate(self.calendars)
@@ -1151,7 +1177,7 @@ class GoogleBetaDialog(wx.Dialog):
             self.Destroy()
 
 
-def open_google_beta(parent, data_dir):
+def open_google_beta(parent, data_dir, *, expected_destination=None):
     """Open the beta dialog; no Google request occurs until explicit sign-in."""
-    with GoogleBetaDialog(parent, data_dir) as dialog:
+    with GoogleBetaDialog(parent, data_dir, expected_destination=expected_destination) as dialog:
         dialog.ShowModal()

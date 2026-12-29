@@ -4,7 +4,7 @@ The Windows companion is developed in partnership with Techopolis, whose
 original work and innovation made it possible. See the
 [partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis).
 
-## Unreleased
+## Unreleased (2.2.0)
 
 ### Changed
 
@@ -80,6 +80,13 @@ original work and innovation made it possible. See the
 
 ### Added
 
+- Added multiple Fastmail and custom CalDAV/CardDAV accounts, a filterable
+  unified calendar and contacts view, provider-specific event/contact editing,
+  and bounded, read-only occurrences for supported recurring remote events.
+  DAV contact updates can stage multiple supported fields in one conditional
+  write. Provider compatibility has not yet been verified with live accounts.
+- Added an optional local stdio MCP server for trusted clients to read and
+  change meeting-library and local-calendar data.
 - File > Review Sync Conflicts… (Ctrl+Shift+R) and a Review Sync Conflicts…
   button (Alt+W) beside Read Sync Status.
 - Sync notices: if another device later undoes a conflict choice you made on
@@ -87,6 +94,12 @@ original work and innovation made it possible. See the
   or "Apply my choice again". Notices are never shared.
 - Added folder-sync scenario regression tests and tests for apply-on-Enter
   choices.
+- Installing and updating from QuillVille is quiet and keeps you informed:
+  the installer now tells QuillVille what it is doing and how far it has got,
+  so QuillVille can say "Installing Perspective Meetings: 60 percent" instead
+  of a setup window nobody can find. QuillVille can also stop it safely before
+  anything has been changed. A first install from QuillVille adds the desktop
+  shortcut. Running the installer yourself shows the same wizard as before.
 
 ## Windows 2.1.0
 

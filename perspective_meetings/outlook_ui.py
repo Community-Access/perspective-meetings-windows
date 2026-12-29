@@ -220,12 +220,13 @@ def _draft_preview(draft, account, date_format=None):
 
 
 class OutlookDialog(wx.Dialog):
-    def __init__(self, parent, data_dir, client=None, meetings_provider=None):
+    def __init__(self, parent, data_dir, client=None, meetings_provider=None, expected_account=None):
         super().__init__(parent, title="Microsoft Outlook calendar",
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.date_format = for_window(parent)
         self.client = client or OutlookClient(data_dir)
         self.meetings_provider = meetings_provider
+        self.expected_account = expected_account
         self.busy = False
         self.account = None
         self.events = []
@@ -601,6 +602,12 @@ class OutlookDialog(wx.Dialog):
     def on_create(self, event):
         if self.account is None or self.meetings_provider is None:
             return
+        if (self.expected_account is not None
+                and (not isinstance(self.client.account, dict)
+                     or self.client.account.get("home_account_id") != self.expected_account)):
+            self.status.SetLabel("The default Outlook account is unavailable or changed; "
+                                 "no event was created.")
+            return
         try:
             meetings = self.meetings_provider()
             if not isinstance(meetings, list):
@@ -674,7 +681,8 @@ class OutlookDialog(wx.Dialog):
         self.EndModal(wx.ID_CANCEL)
 
 
-def open_outlook(parent, data_dir, *, meetings_provider=None):
+def open_outlook(parent, data_dir, *, meetings_provider=None, expected_account=None):
     """Open the opt-in dialog modally; no connection occurs automatically."""
-    with OutlookDialog(parent, data_dir, meetings_provider=meetings_provider) as dialog:
+    with OutlookDialog(parent, data_dir, meetings_provider=meetings_provider,
+                       expected_account=expected_account) as dialog:
         dialog.ShowModal()

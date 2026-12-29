@@ -1,5 +1,20 @@
 # Perspective Meetings for Windows release notes
 
+## Perspective Meetings for Windows 2.2.0 (in development)
+
+Multiple Fastmail and custom DAV accounts can be configured for calendars
+and contacts. The All calendar source combines enabled providers and can be
+narrowed by account or calendar; supported recurring iCloud and DAV events are
+shown as read-only occurrences. All Contacts brings available providers into
+one filterable view without merging their data, and DAV contacts can be edited
+with the same staged multi-field review pattern. Live provider compatibility
+is not yet verified.
+
+An optional local MCP server lets trusted AI clients read and change the
+meeting library and local calendar. Review the local MCP server section of
+the user guide before connecting a client: it can change or delete data, and
+its responses may include private meeting links and event details.
+
 ## Perspective Meetings for Windows 2.1.0
 
 Perspective Meetings 2.1.0 makes it faster to turn an invitation into a meeting

@@ -720,6 +720,9 @@ class PreferencesDialog(wx.Dialog):
         root.Add(note, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         accounts = wx.StaticBoxSizer(wx.VERTICAL, panel, "Accounts")
         accounts_box = accounts.GetStaticBox()
+        self.dav_account_button = wx.Button(accounts_box, label="Manage &DAV account...")
+        self.dav_account_button.Enable(parent.preferences_path is not None)
+        accounts.Add(self.dav_account_button, 0, wx.ALL, 5)
         self.icloud_account_button = wx.Button(accounts_box, label="Manage iCloud &account...")
         self.icloud_account_button.Enable(parent.preferences_path is not None)
         accounts.Add(self.icloud_account_button, 0, wx.ALL, 5)
@@ -769,6 +772,7 @@ class PreferencesDialog(wx.Dialog):
         self.SetSize(size)
         self.Layout()
         self.icloud_account_button.Bind(wx.EVT_BUTTON, self.on_icloud_account)
+        self.dav_account_button.Bind(wx.EVT_BUTTON, self.on_dav_account)
         self.google_account_button.Bind(wx.EVT_BUTTON, self.on_google_account)
         self.folder_sync_button.Bind(
             wx.EVT_BUTTON,
@@ -833,6 +837,8 @@ class PreferencesDialog(wx.Dialog):
                 ),
                 self.icloud_account_button: "Configure the optional iCloud account and "
                                             "choose whether to save its app-specific password.",
+                self.dav_account_button: "Configure a Fastmail or custom DAV account. "
+                                         "Password storage is optional.",
                 self.folder_sync_button: "Configure, pause or disconnect meeting folder sync. "
                                          "These changes save separately.",
                 **({self.google_account_button: "Manage Google "
@@ -857,6 +863,12 @@ class PreferencesDialog(wx.Dialog):
         self.parent_frame.run_handler(
             lambda: open_icloud_account_settings(self, self.parent_frame.preferences_path.parent)
         )
+
+    def on_dav_account(self, _event) -> None:
+        from .dav_account_ui import DAVAccountDialog
+
+        with DAVAccountDialog(self, self.parent_frame.preferences_path.parent) as dialog:
+            dialog.ShowModal()
 
     def on_google_account(self, _event) -> None:
         if not features.SHOW_GOOGLE_INTEGRATIONS:
@@ -1344,6 +1356,9 @@ class MainFrame(wx.Frame):
                       reason=lambda: "" if self.reminder_scheduler else "Reminders are unavailable.")
         self.register(calendar, "iCloud Calendar", "Open iCloud &Calendar...",
                       self.open_icloud, aliases="apple caldav connect events")
+        self.register(calendar, "DAV Calendar", "Open &DAV Calendar...",
+                      self.open_dav_calendar, aliases="fastmail caldav custom server",
+                      reason=lambda: "" if self.preferences_path else "Account storage is unavailable.")
         if features.SHOW_REMOTE_CALENDARS:
             self.register(calendar, "Outlook Calendar", "&Outlook Calendar", self.open_outlook,
                           aliases="microsoft graph account",
@@ -1362,6 +1377,12 @@ class MainFrame(wx.Frame):
                       "find commands")
         self.register(tools, "Test Notification", "&Test Notification", self.notify_test,
                       aliases="windows alerts")
+        self.register(tools, "All Contacts", "&All Contacts...",
+                      self.open_unified_contacts, aliases="combined contacts address books",
+                      reason=lambda: "" if self.database_path else "Account storage is unavailable.")
+        self.register(tools, "DAV Contacts", "Open &DAV Contacts...",
+                      self.open_dav_contacts, aliases="fastmail carddav address book",
+                      reason=lambda: "" if self.preferences_path else "Account storage is unavailable.")
         if features.SHOW_GOOGLE_INTEGRATIONS and self.preferences.beta_features_enabled:
             self.register(tools, "Google Contacts", "&Google Contacts...",
                           self.open_google_contacts, aliases="google people address book",
@@ -2310,6 +2331,25 @@ class MainFrame(wx.Frame):
         from .icloud_ui import open_icloud
 
         open_icloud(self)
+
+    def open_dav_calendar(self) -> None:
+        from .dav_calendar_ui import open_dav_calendar
+
+        open_dav_calendar(self, self.preferences_path.parent)
+
+    def open_dav_contacts(self) -> None:
+        from .dav_calendar_ui import open_dav_contacts
+
+        open_dav_contacts(self, self.preferences_path.parent)
+
+    def open_unified_contacts(self) -> None:
+        from .unified_contacts_ui import open_unified_contacts
+
+        open_unified_contacts(
+            self, self.database_path.parent,
+            google_enabled=(features.SHOW_GOOGLE_INTEGRATIONS
+                            and self.preferences.beta_features_enabled),
+        )
 
     def close_icloud_session(self) -> None:
         if self.icloud_calendar_session is not None:

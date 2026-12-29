@@ -39,13 +39,15 @@ def add_speech_license_notes(destination):
 def copy_documentation(application):
     for filename in ("USER-GUIDE.md", "WHATS-NEW.md", "RELEASE-NOTES.md", "CHANGELOG.md"):
         shutil.copy2(DOCUMENTATION / filename, application / filename)
+    for filename in ("MCP.md", "DAV-IMPLEMENTATION.md"):
+        shutil.copy2(WINDOWS / filename, application / filename)
     (application / "packaging").mkdir()
     shutil.copy2(DOCUMENTATION / "packaging" / "README.md",
                  application / "packaging" / "README.md")
 
 
 def require_licenses(destination, analysis_path):
-    destination.mkdir()
+    destination.mkdir(exist_ok=True)
     shutil.copy2(WINDOWS / "LICENSE", destination / "Perspective-Meetings-MIT.txt")
     python_license = Path(sys.base_prefix) / "LICENSE.txt"
     if not python_license.is_file():
@@ -174,10 +176,20 @@ def main():
     command.append(str(PACKAGING / "launcher.py"))
     subprocess.run(command, check=True, cwd=WINDOWS)
     application = output / "dist" / NAME
+    subprocess.run([
+        sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--console",
+        "--name", "Perspective Meetings MCP", "--paths", str(WINDOWS),
+        "--distpath", str(output / "mcp-dist"), "--workpath", str(output / "mcp-work"),
+        "--specpath", str(output / "mcp-work"), str(PACKAGING / "mcp_launcher.py"),
+    ], check=True, cwd=WINDOWS)
+    shutil.copy2(output / "mcp-dist" / "Perspective Meetings MCP.exe",
+                 application / "Perspective Meetings MCP.exe")
     (application / "assets").mkdir()
     for asset in asset_files:
         shutil.copy2(asset, application / "assets" / asset.name)
     require_licenses(application / "licenses", output / "work" / NAME / "Analysis-00.toc")
+    require_licenses(application / "licenses",
+                     output / "mcp-work" / "Perspective Meetings MCP" / "Analysis-00.toc")
     add_speech_license_notes(application / "licenses")
     copy_documentation(application)
 

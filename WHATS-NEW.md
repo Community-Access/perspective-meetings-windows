@@ -1,6 +1,19 @@
 # What's new in Perspective Meetings for Windows
 
-## Next release (in development)
+## Windows 2.2.0 (in development)
+
+Add multiple Fastmail or custom DAV accounts and browse their calendars
+alongside the other available calendar sources. **All** combines enabled
+calendar providers and can be narrowed by account or calendar. Supported
+recurring iCloud and DAV events appear as read-only occurrences. **All
+Contacts** brings configured iCloud, DAV and enabled Google contacts into one
+filterable view without merging them; supported DAV contact fields can be
+staged and reviewed together. Live provider compatibility has not yet been
+verified.
+
+Trusted AI clients can optionally connect to a local MCP server to work with
+the meeting library and local calendar. Connecting grants read and write
+access; see the user guide's local MCP server section before enabling it.
 
 iCloud Contacts now separates reading from editing. Arrow through the contact
 list without loading anything, then press Enter to open a contact and read its
@@ -141,9 +154,10 @@ optional and uses Windows protection. Set a default iCloud calendar, or choose
 one each time, and set a default IANA time zone for new events. Refresh the
 calendar list and event list on demand. You can create a named iCloud calendar
 and work with supported events directly in iCloud. The View menu can show
-local, iCloud or combined calendars. Choose visible columns and their order,
-sort events, browse recurring series and occurrences, or press Ctrl+F in the
-calendar to search. Create and change supported timed events directly on iCloud.
+Local, iCloud, Combined (local plus iCloud), or All enabled calendar sources,
+including Google, Outlook and DAV when available. Choose visible columns and
+their order, sort events, browse recurring series and occurrences, or press
+Ctrl+F in the calendar to search. Create and change supported timed events directly on iCloud.
 New events start with **Custom** duration; choose a 15-, 30-, 45-, 60-, 90- or
 120-minute preset to calculate the end from the start, or enter a custom end.
 The View menu opens iCloud Contacts independently; browse and edit supported fields
@@ -154,9 +168,12 @@ separately; iCloud controls delivery. Without opt-in, selected contact details
 are added as plain text to the description, not as attendees. Event details and
 links may be shared with invitees.
 
-The ordinary combined agenda omits recurring iCloud events. Recurrence views
-are read-only, and unsupported patterns and search limits are reported. Some
-events and contact formats cannot be edited in this app. See the
+The Combined and All agendas show supported recurring iCloud and DAV events as
+read-only occurrences in the visible date range. The Recurring events window
+browses local and iCloud series; use the original DAV calendar for recurring
+series details and changes. Recurrence views are read-only; unsupported
+patterns, exceptions and search limits are reported.
+Some events and contact formats cannot be edited in this app. See the
 [user guide](USER-GUIDE.md#icloud-calendar) for details and limitations.
 
 ## Your information, your order

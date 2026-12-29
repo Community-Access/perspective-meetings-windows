@@ -82,6 +82,38 @@ def test_discovery_uses_principal_and_carddav_home():
     assert [call[0] for call in c.session.calls] == ["PROPFIND"] * 3
 
 
+def test_configured_dav_discovery_rejects_cross_origin_redirect_and_href():
+    from perspective_meetings.dav_policy import DAVOriginPolicy
+
+    c = client(Response(302, headers={"Location": "https://evil.test/"}))
+    c.dav_policy = DAVOriginPolicy("https://dav.example.test/")
+    with pytest.raises(icloud_calendar.ICloudError):
+        contacts.discover_books(c)
+    assert len(c.session.calls) == 1
+
+    c = client(Response(207, multistatus(
+        "https://evil.test/principal/", "<d:current-user-principal/>")))
+    c.dav_policy = DAVOriginPolicy("https://dav.example.test/")
+    with pytest.raises(icloud_calendar.ICloudError):
+        contacts.discover_books(c)
+    assert len(c.session.calls) == 1
+
+
+def test_configured_dav_discovery_uses_endpoint_and_conditional_deletion(no_cached_homes):
+    from perspective_meetings.dav_policy import DAVOriginPolicy
+
+    c = client(Response(207, PRINCIPAL), Response(207, HOME), Response(207, BOOKS),
+               Response(204))
+    c.username = "person@example.test"
+    c.dav_policy = DAVOriginPolicy("https://dav.example.test:8443/dav/")
+    books = contacts.discover_books(c)
+    assert books == [contacts.AddressBook("Personal", "https://dav.example.test:8443/books/one/")]
+    assert c.session.calls[0][1] == "https://dav.example.test:8443/dav/"
+    contact = SimpleNamespace(url="https://dav.example.test:8443/books/one/a.vcf", etag='"1"')
+    contacts.delete_contact(c, contact)
+    assert c.session.calls[-1][2]["headers"]["If-Match"] == '"1"'
+
+
 PRINCIPAL = multistatus("/", "<d:current-user-principal><d:href>/principal/</d:href>"
                              "</d:current-user-principal>")
 HOME = multistatus("/principal/", "<c:addressbook-home-set><d:href>/books/</d:href>"

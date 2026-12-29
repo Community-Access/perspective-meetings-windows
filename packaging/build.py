@@ -94,6 +94,8 @@ def copy_documentation(application):
     # Perspective Meetings is MIT: the licence text sits beside the app as well as
     # in licenses\, and THIRD-PARTY-NOTICES.txt says what else ships and under what.
     shutil.copy2(WINDOWS / "LICENSE", application / "LICENSE.txt")
+    for filename in ("MCP.md", "DAV-IMPLEMENTATION.md"):
+        shutil.copy2(WINDOWS / filename, application / filename)
     (application / "packaging").mkdir()
     shutil.copy2(DOCUMENTATION / "packaging" / "README.md",
                  application / "packaging" / "README.md")
@@ -116,7 +118,7 @@ def _ships_from(distribution, namespace, module_paths):
 
 
 def require_licenses(destination, analysis_path):
-    destination.mkdir()
+    destination.mkdir(exist_ok=True)
     shutil.copy2(WINDOWS / "LICENSE", destination / "Perspective-Meetings-MIT.txt")
     python_license = Path(sys.base_prefix) / "LICENSE.txt"
     if not python_license.is_file():
@@ -309,11 +311,29 @@ def main():
     command.append(str(PACKAGING / "launcher.py"))
     subprocess.run(command, check=True, cwd=WINDOWS)
     application = output / "dist" / NAME
+    # The local MCP server: a console program beside the app. It is built with
+    # the same hooks and exclusions, so it carries nothing the app may not ship.
+    mcp_command = [
+        sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--console",
+        "--name", "Perspective Meetings MCP", "--paths", str(WINDOWS),
+        "--version-file", str(version_file),
+        "--distpath", str(output / "mcp-dist"), "--workpath", str(output / "mcp-work"),
+        "--specpath", str(output / "mcp-work"),
+        "--additional-hooks-dir", str(PACKAGING / "hooks"),
+    ]
+    for module in EXCLUDED_MODULES:
+        mcp_command.extend(["--exclude-module", module])
+    mcp_command.append(str(PACKAGING / "mcp_launcher.py"))
+    subprocess.run(mcp_command, check=True, cwd=WINDOWS)
+    shutil.copy2(output / "mcp-dist" / "Perspective Meetings MCP.exe",
+                 application / "Perspective Meetings MCP.exe")
     check_release_contents(application)
     (application / "assets").mkdir()
     for asset in asset_files:
         shutil.copy2(asset, application / "assets" / asset.name)
     require_licenses(application / "licenses", output / "work" / NAME / "Analysis-00.toc")
+    require_licenses(application / "licenses",
+                     output / "mcp-work" / "Perspective Meetings MCP" / "Analysis-00.toc")
     add_speech_license_notes(application / "licenses")
     # Imported here: tests load this file with run_path, which does not put
     # packaging\ on sys.path.

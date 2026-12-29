@@ -156,6 +156,19 @@ class Contact:
     read_only: tuple[ContactProperty, ...] = ()
 
 
+def _client_url(client, url):
+    """Keep iCloud's original host policy; other DAV clients supply their own."""
+    policy = getattr(client, "dav_policy", None)
+    if policy is None:
+        return _apple_url(url)
+    from .dav_policy import DAVAddressError
+
+    try:
+        policy.validate(str(url))
+    except DAVAddressError:
+        raise ICloudError("The server returned an unsupported DAV address.") from None
+
+
 def _request(client, url, method, body=None, headers=None):
     """Send only to validated Apple hosts, without DAV library response logging."""
     auth = client.auth
@@ -166,7 +179,7 @@ def _request(client, url, method, body=None, headers=None):
             raise ContactsError("An Apple Account and app-specific password are required.")
         auth = (username, password)
     for _ in range(6):
-        _apple_url(url)
+        _client_url(client, url)
         proxies = {url.split(":", 1)[0]: client.proxy} if client.proxy else None
         response = client.session.request(
             method, url, data=body, headers=headers, auth=auth,
@@ -221,7 +234,7 @@ def _multistatus(client, url, method, body, depth):
         if not href:
             raise ContactsError("iCloud returned a contact without an address.")
         address = urljoin(final_url, href)
-        _apple_url(address)
+        _client_url(client, address)
         properties = {}
         for propstat in response.findall(DAV + "propstat"):
             status_text = propstat.findtext(DAV + "status", "")
@@ -242,13 +255,13 @@ def _propfind(client, url, properties, depth=0):
     )
 
 
-def _property_href(rows, name):
+def _property_href(rows, name, client=None):
     for base, properties in rows:
         prop = properties.get(name)
         href = prop.findtext(DAV + "href") if prop is not None else None
         if href:
             url = urljoin(base, href)
-            _apple_url(url)
+            _client_url(client, url)
             return url
     raise ContactsError("iCloud did not provide the contacts address book location.")
 
@@ -262,17 +275,21 @@ _HOMES_LOCK = threading.Lock()
 
 def _account_key(client):
     username = getattr(client, "username", None)
-    return str(username).strip().casefold() if username else ""
+    key = str(username).strip().casefold() if username else ""
+    policy = getattr(client, "dav_policy", None)
+    return f"{policy.endpoint}\n{key}" if policy is not None and key else key
 
 
 def _find_home(client):
+    policy = getattr(client, "dav_policy", None)
+    endpoint = policy.endpoint if policy is not None else ENDPOINT
     principal = _property_href(
-        _propfind(client, ENDPOINT, "<d:current-user-principal/>"),
-        DAV + "current-user-principal",
+        _propfind(client, endpoint, "<d:current-user-principal/>"),
+        DAV + "current-user-principal", client,
     )
     return _property_href(
         _propfind(client, principal, "<c:addressbook-home-set/>"),
-        CARD + "addressbook-home-set",
+        CARD + "addressbook-home-set", client,
     )
 
 
@@ -646,7 +663,7 @@ def fetch_photo(client, contact):
                 raise ContactsError("The contact photo could not be read.") from None
         else:
             try:
-                _apple_url(url)
+                _client_url(client, url)
             except ICloudError:
                 raise ContactsError("The contact photo is stored outside iCloud; "
                                     "use Apple Contacts to save it.") from None
@@ -1059,7 +1076,7 @@ def create_contact(client, book, given_name, family_name, email="", phone=""):
             or target_parts.path.rsplit("/", 1)[0] + "/" != parts.path):
         raise ContactsError("Could not safely create a contact address.")
     try:
-        _apple_url(target)
+        _client_url(client, target)
     except ICloudError:
         raise ContactsError("The iCloud address book location is invalid.") from None
 
@@ -1095,7 +1112,7 @@ def delete_contact(client, contact):
     if not _ETAG.fullmatch(contact.etag):
         raise ContactsError("The contact version is invalid; reload it before deleting.")
     try:
-        _apple_url(contact.url)
+        _client_url(client, contact.url)
     except ICloudError:
         raise ContactsError("The contact address is invalid; reload it before deleting.") from None
     status, _, _, _ = _request(

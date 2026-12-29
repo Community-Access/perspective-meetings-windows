@@ -227,6 +227,247 @@ def test_google_remote_edit_sends_confirmed_dates_without_touching_other_fields(
         del app
 
 
+def test_dav_edit_uses_same_reviewed_client_and_closes_after_mutation(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import dav_calendar
+    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings import dav_event_editor
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    dialog = CalendarDialog(None, store)
+    client = type("Client", (), {"closed": 0, "close": lambda self: setattr(
+        self, "closed", self.closed + 1)})()
+    snapshot = type("Snapshot", (), {"details": {
+        "title": "Original", "start": "2027-01-10 10:00", "end": "2027-01-10 11:00",
+        "zone": "UTC", "all_day": False, "location": "", "description": "",
+        "meeting_url": "", "repeat": "None",
+    }})()
+    account = {"display_name": "Work", "username": "person"}
+    calendar = type("Calendar", (), {"name": "Team"})()
+    submitted = []
+    calls = []
+
+    class Editor:
+        def __init__(self, *_args, **_kwargs):
+            self.changes = {"title": "Updated"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+    try:
+        monkeypatch.setattr(dav_event_editor, "DAVEventEditorDialog", Editor)
+        monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kwargs: wx.YES)
+        monkeypatch.setattr(
+            dav_calendar, "update_event",
+            lambda used_client, used_snapshot, changes:
+            calls.append((used_client, used_snapshot, changes)),
+        )
+        monkeypatch.setattr(
+            dialog, "_submit_remote",
+            lambda source, operation, done: submitted.append((source, operation, done)),
+        )
+        dialog._confirm_dav(None, (client, account, calendar, snapshot), delete=False)
+        assert client.closed == 0
+        source, operation, _done = submitted[0]
+        assert source == "DAV"
+        operation()
+        assert calls == [(client, snapshot, {"title": "Updated"})]
+        assert client.closed == 1
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
+def test_dav_create_uses_discovered_calendar_and_does_not_fallback_from_stale_default(
+        tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import dav_calendar, dav_event_editor
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    dialog = CalendarDialog(None, store)
+    closed = []
+    client = type("Client", (), {
+        "dav_policy": type("Policy", (), {"validate": staticmethod(lambda url: url)})(),
+        "close": lambda self: closed.append(True),
+    })()
+    account = {"id": "account", "display_name": "Work", "username": "person"}
+    calendars = [
+        type("Calendar", (), {
+            "url": "https://dav.example.test/one/", "name": "First",
+        })(),
+        type("Calendar", (), {
+            "url": "https://dav.example.test/two/", "name": "Second",
+        })(),
+    ]
+    submitted = []
+    calls = []
+
+    class Choice:
+        def __init__(self, _parent, _message, _title, choices):
+            self.choices = choices
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+        def GetSelection(self):
+            return 1
+
+    class Editor:
+        values = {
+            "title": "New event", "start": "2027-01-10 10:00",
+            "end": "2027-01-10 11:00", "zone": "UTC", "all_day": False,
+            "location": "", "description": "", "meeting_url": "",
+        }
+
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def ShowModal(self):
+            return wx.ID_OK
+
+    try:
+        monkeypatch.setattr(wx, "SingleChoiceDialog", Choice)
+        monkeypatch.setattr(dav_event_editor, "DAVEventEditorDialog", Editor)
+        answers = iter([wx.OK, wx.YES])
+        monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kwargs: next(answers))
+        monkeypatch.setattr(
+            dialog, "_submit_remote",
+            lambda source, operation, done: submitted.append((source, operation, done)),
+        )
+        monkeypatch.setattr(
+            dav_calendar, "create_event",
+            lambda used_client, url, values:
+            calls.append((used_client, url, values)) or "https://dav.example.test/two/new.ics",
+        )
+        stale_default = {"account_id": "account", "url": "https://dav.example.test/stale/"}
+        dialog._choose_dav_destination(account, stale_default, (client, account, calendars))
+        assert len(submitted) == 1
+        source, operation, _done = submitted[0]
+        assert source == "DAV"
+        operation()
+        assert calls == [(client, calendars[1].url, Editor.values)]
+        assert closed == [True]
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
+def test_dav_delete_requires_confirmation_and_uses_reviewed_snapshot(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings import dav_calendar
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    dialog = CalendarDialog(None, store)
+    client = type("Client", (), {"closed": 0, "close": lambda self: setattr(
+        self, "closed", self.closed + 1)})()
+    snapshot = type("Snapshot", (), {"details": {
+        "title": "Original", "start": "2027-01-10 10:00", "end": "2027-01-10 11:00",
+        "zone": "UTC", "all_day": False, "repeat": "None",
+    }})()
+    account = {"display_name": "Work", "username": "person"}
+    calendar = type("Calendar", (), {"name": "Team"})()
+    submitted = []
+    calls = []
+
+    try:
+        monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kwargs: wx.YES)
+        monkeypatch.setattr(
+            dav_calendar, "delete_event",
+            lambda used_client, used_snapshot:
+            calls.append((used_client, used_snapshot)),
+        )
+        monkeypatch.setattr(
+            dialog, "_submit_remote",
+            lambda source, operation, done: submitted.append((source, operation, done)),
+        )
+        dialog._confirm_dav(None, (client, account, calendar, snapshot), delete=True)
+        source, operation, _done = submitted[0]
+        assert source == "DAV"
+        operation()
+        assert calls == [(client, snapshot)]
+        assert client.closed == 1
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
+def test_cancelled_dav_edit_closes_review_client_without_mutation(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings.calendar_ui import CalendarDialog
+    from perspective_meetings import dav_event_editor
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "meetings.sqlite3")
+    dialog = CalendarDialog(None, store)
+    client = type("Client", (), {"closed": 0, "close": lambda self: setattr(
+        self, "closed", self.closed + 1)})()
+    snapshot = type("Snapshot", (), {"details": {
+        "title": "Original", "start": "2027-01-10 10:00", "end": "2027-01-10 11:00",
+        "zone": "UTC", "all_day": False, "location": "", "description": "",
+        "meeting_url": "", "repeat": "None",
+    }})()
+    account = {"display_name": "Work", "username": "person"}
+    calendar = type("Calendar", (), {"name": "Team"})()
+    submitted = []
+
+    class Editor:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def ShowModal(self):
+            return wx.ID_CANCEL
+
+    try:
+        monkeypatch.setattr(dav_event_editor, "DAVEventEditorDialog", Editor)
+        monkeypatch.setattr(
+            dialog, "_submit_remote",
+            lambda *args: submitted.append(args),
+        )
+        dialog._confirm_dav(None, (client, account, calendar, snapshot), delete=False)
+        assert submitted == []
+        assert client.closed == 1
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
 def test_outlook_remote_edit_sends_confirmed_utc_time_changes(tmp_path, monkeypatch):
     import wx
 
@@ -410,7 +651,7 @@ def test_release_hides_google_even_with_existing_opt_in(tmp_path, monkeypatch):
     dialog = CalendarDialog(None, store, data_dir=tmp_path)
     try:
         assert "Google" not in dialog.source_choice.GetItems()
-        assert "All" not in dialog.source_choice.GetItems()
+        assert "All" in dialog.source_choice.GetItems()
         rows = actions(dialog)
         assert not rows["Google connection..."][1]
         assert not rows["Review Google write..."][1]
@@ -484,7 +725,9 @@ def test_beta_exposes_google_without_outlook_and_all_combines_sources(tmp_path, 
         rows = actions(dialog)
         assert rows["Google connection..."][1] and rows["Review Google write..."][1]
         assert not rows["Outlook event sync..."][1]
-        assert dialog.source_choice.GetItems() == ["Local", "iCloud", "Combined", "All", "Google"]
+        assert dialog.source_choice.GetItems() == [
+            "Local", "iCloud", "Combined", "All", "Google", "DAV",
+        ]
         assert not calls
         dialog.source_choice.SetStringSelection("All")
         dialog.on_source_choice(None)

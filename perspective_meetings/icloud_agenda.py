@@ -66,7 +66,14 @@ def _item(calendar, event):
     return AgendaItem("iCloud", event_url, title, start, end, raw)
 
 
-def browse(data_dir, session=None):
+def browse(data_dir, session=None, *, start=None, end=None):
+    from .calendar_recurrence import MAX_RESULTS
+    from .dav_agenda import (
+        _inspect_resources, _occurrence_item, _overlaps, _recurring_rows, _valid_bounds,
+    )
+
+    if (start is not None or end is not None) and not _valid_bounds(start, end):
+        raise cloud.ICloudError("A valid bounded calendar range is required.")
     client, _, calendars = _connect(data_dir, session) if session else _connect(data_dir)
     items, unsupported, recurrences, failed = [], 0, 0, 0
     try:
@@ -86,16 +93,38 @@ def browse(data_dir, session=None):
             except Exception:
                 failed += 1
                 continue
-            for event in events:
+            resources, counts, uncertain, limited = _inspect_resources(events)
+            if limited:
+                unsupported += 1
+            for event, data, uids, recurring in resources:
                 try:
-                    items.append(_item(calendar, event))
+                    if recurring:
+                        if start is None or uncertain or any(counts[uid] > 1 for uid in uids):
+                            raise CalendarSourceError("Unsupported iCloud recurrence.")
+                        event_url = str(event.url)
+                        cloud._apple_url(event_url)
+                        found = [
+                            _occurrence_item("iCloud", calendar_url, event_url,
+                                             str(calendar.name or "(Unnamed calendar)"), row, key)
+                            for row, key in _recurring_rows(
+                                data, calendar.name, start, end)
+                        ]
+                        found = [item for item in found if _overlaps(item, start, end)]
+                        if len(items) + len(found) > MAX_RESULTS:
+                            raise CalendarSourceError("Unsupported iCloud recurrence.")
+                        items.extend(found)
+                    else:
+                        items.append(_item(calendar, event))
                 except CalendarSourceError as exc:
                     if "recurrence" in str(exc):
                         recurrences += 1
                     else:
                         unsupported += 1
                 except Exception:
-                    unsupported += 1
+                    if recurring:
+                        recurrences += 1
+                    else:
+                        unsupported += 1
         parts = ["connected"]
         if recurrences:
             parts.append(f"{recurrences} unsupported recurring events omitted; "
@@ -304,6 +333,8 @@ def details(data_dir, raw, session=None):
 
 
 def prepare(data_dir, raw, session=None):
+    if raw.get("read_only") or raw.get("recurrence_id"):
+        raise cloud.ICloudError("Recurring occurrences are read-only.")
     client, _, calendars = _connect(data_dir, session) if session else _connect(data_dir)
     try:
         return cloud.load_event(_find(calendars, raw), allow_all_day=True)
@@ -312,6 +343,8 @@ def prepare(data_dir, raw, session=None):
 
 
 def change(data_dir, raw, snapshot, *, title=None, fields=None, schedule=None, delete=False, session=None):
+    if raw.get("read_only") or raw.get("recurrence_id"):
+        raise cloud.ICloudError("Recurring occurrences are read-only.")
     client, _, calendars = _connect(data_dir, session) if session else _connect(data_dir)
     try:
         event = _find(calendars, raw)

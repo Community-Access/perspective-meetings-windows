@@ -1,6 +1,6 @@
 # Perspective Meetings for Windows user guide
 
-This guide covers Perspective Meetings for Windows 2.1.2. It is a local
+This guide covers Perspective Meetings for Windows 2.2.0. It is a local
 meeting-link library with a separate daily calendar. It does not require
 Outlook or a Microsoft account.
 
@@ -16,8 +16,11 @@ Outlook or a Microsoft account.
   it in one page.
 - [Use the local calendar](#use-the-local-calendar) or review
   [iCloud Calendar](#icloud-calendar), including supported operations and limitations.
+- [Fastmail and other DAV accounts](#fastmail-and-other-dav-accounts) and
+  [All Contacts](#all-contacts) for working with multiple providers.
 - [Keyboard reference](#keyboard-reference) and
   [privacy and troubleshooting](#privacy-and-troubleshooting) for quick help.
+- [Local MCP server](#local-mcp-server) for connecting trusted AI clients.
 
 ## Partnership and Techopolis
 
@@ -59,8 +62,8 @@ before opening.
 
 ## Run the application
 
-Choose the [Windows installer](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.1.2/Perspective-Meetings-2.1.2-setup.exe)
-or the [portable ZIP](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.1.2/Perspective-Meetings-2.1.2-portable.zip).
+Choose the [Windows installer](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.2.0/Perspective-Meetings-2.2.0-setup.exe)
+or the [portable ZIP](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.2.0/Perspective-Meetings-2.2.0-portable.zip).
 The installer, the program it installs and every program file in the portable
 ZIP are digitally signed.
 
@@ -567,6 +570,30 @@ The backup does not include calendars or preserve separate address books;
 restoring contacts depends on the importing app and is not guaranteed. Cancelling
 waits for the current network request; if saving has already begun, it may finish.
 
+## Local MCP server
+
+The optional MCP server lets a trusted client read and change the local
+meeting library and calendar using standard input and output. It does not
+start automatically or listen on a network port. **Starting it grants the
+client access without a separate confirmation for each action.** Meeting
+links and calendar details may be sent to the client's model provider or
+stored in its logs. Only connect clients you trust.
+
+In the client's MCP configuration, choose `Perspective Meetings MCP.exe`
+from the installed or portable application folder as the command. The server
+uses the same local data location as the app it came with; the portable
+edition uses its own `data` folder.
+
+The available tools list meetings, folders and local events; create, update,
+delete and restore meetings; and create, update and delete local events.
+Meeting deletion moves the item to Trash; event deletion is permanent.
+Changes require a current record from the appropriate list tool, so stale
+updates are rejected. Meeting writes are disabled while meeting-folder sync
+is configured, including when paused. Existing calendar pairing may later
+offer local changes for upload. Contacts and cloud data are not accessible
+through this server. Refresh the app to see changes. The packaged `MCP.md`
+contains a configuration example and the complete tool limitations.
+
 ## Tray, startup and notifications
 
 File > Preferences can enable **Minimize to system tray**, which is off by
@@ -766,6 +793,54 @@ builds are not removed or revoked by this change. Some older cached data,
 including meeting links, may be stored unencrypted. Use the provider's
 connected-app settings to revoke access if needed; revocation does not remove
 local files.
+
+## Fastmail and other DAV accounts
+
+Open **Preferences > Manage DAV account**, then choose **Add**. Give the
+account a name, choose Fastmail or Custom DAV servers, and enter the username.
+Fastmail supplies the server addresses automatically and requires an
+app-specific password. Its Basic plans do not include CalDAV or CardDAV.
+For another provider, enter its HTTPS CalDAV and CardDAV server URLs.
+
+Choose **Remember password on this PC** only if you want to save it; Windows
+protects saved passwords for the current Windows user. Otherwise enter it
+when prompted. Repeat these steps for each account. Account changes save
+separately from other preferences.
+
+In the calendar, choose **All** under Calendar source to combine available
+providers, or **DAV** to narrow the view. Choose a calendar in the calendar
+filter. Accounts or events that could not be loaded are reported in the
+source status; a combined view may therefore be incomplete. Use **Event
+actions** to choose a default event destination, or a specific new-event
+action to use another provider. DAV event changes go to the selected account
+and calendar after review and confirmation.
+
+DAV support is direct server access, not an offline two-way sync. Some event
+and contact formats cannot be edited safely; conflicts and uncertain writes
+require refreshing and reviewing the server before retrying. DAV data is not
+included in local reminders or combined backups. Servers that require
+cross-origin discovery or redirects are not supported. Fastmail and other DAV
+providers have not yet been verified with live accounts.
+
+## All Contacts
+
+Choose **Tools > All Contacts** to see available iCloud, DAV and enabled
+Google contacts together. Records stay in their original accounts; they are
+not merged or copied between providers. Use the filter to show one provider
+or account, and use **Enter account password** for an account whose password
+was not saved. Source status reports accounts and address books that could
+not be loaded.
+
+Choose a destination before creating a contact. **Set as default for All
+Contacts** remembers that selection; you can choose a different destination
+for an individual contact. This default is separate from the DAV account
+manager's default. Existing contacts are edited in their original provider.
+The iCloud and Google views use their existing editors. DAV has a staged editor
+for multiple supported fields: edit existing values, add or remove supported
+entries, and reorder repeated entries before one final review. Unsupported
+contact properties are preserved. The update is sent only after confirmation;
+if the contact changed on the server, the full update is rejected and you must
+refresh and review it before trying again.
 
 ## iCloud Calendar
 
@@ -1042,15 +1117,17 @@ Meetings.
 ### Combined calendar
 
 The View menu opens the Local, iCloud, or Combined calendar; the calendar
-source control also switches between them. Configure your iCloud account in
-Preferences first. If you did not save its app-specific password, you can enter
-it for the current calendar session.
+source control also offers All, Google, Outlook and DAV when available. **All**
+combines local events with enabled providers, while **Combined** remains the
+local-plus-iCloud view. Configure remote accounts in Preferences first. If a
+password was not saved, enter it for the current calendar session when asked.
 
 When viewing iCloud or Combined, use **iCloud calendar** to switch between all
 calendars and a single calendar without reloading; arrow to a calendar and
-press Enter to show it. Combined continues to show
-local events. The separate search and recurring-events windows search across
-calendars.
+press Enter to show it. Combined continues to show local events. In All, use
+the provider/account/calendar filter to narrow the view; filters do not move
+or delete events. The separate search and recurring-events windows search
+across calendars.
 
 Use the calendar's column controls to choose, reorder and sort displayed
 columns. The event context menu provides actions and sorting. Alt+Shift+Left
@@ -1071,12 +1148,13 @@ events and limits. iCloud recurring search supports all-day, UTC and supported
 IANA time-zone daily, weekly, monthly and yearly series; unsupported rules,
 time zones or exceptions may be omitted. Recurring iCloud results are read-only.
 
-The combined view currently omits recurring iCloud events and some unsupported
-event types; check its source status and use Apple Calendar for those events.
-It can change eligible iCloud event details and schedules or delete an event
-after confirmation. If you make an event recurring, it will no longer appear in
-the ordinary combined agenda; use the separate iCloud Calendar window to find it.
-Use **New iCloud event** for event creation.
+The Combined and All views display supported recurring iCloud and DAV events as
+read-only occurrences in the visible date range. Unsupported recurrence rules,
+exceptions, ambiguous resources and unsupported event types may be omitted;
+check source status for omissions. Use the provider's calendar to change or
+delete those recurring events. Non-recurring remote events can be changed or
+deleted after review and confirmation, subject to provider support. Use the
+provider-specific **New ... event** action for event creation.
 
 ## Choose your information and settings
 

@@ -310,6 +310,18 @@ def _apple_url(value):
         raise ICloudError("iCloud returned an unsupported calendar address.")
 
 
+def _client_url(client, value):
+    policy = getattr(client, "dav_policy", None)
+    if policy is None:
+        return _apple_url(value)
+    from .dav_policy import DAVAddressError
+
+    try:
+        policy.validate(str(value))
+    except DAVAddressError:
+        raise ICloudError("The server returned an unsupported DAV address.") from None
+
+
 def create_client(email, password):
     if not email.strip() or not password:
         raise ICloudError("Enter your Apple Account email and app-specific password.")
@@ -352,7 +364,7 @@ def connect(email, password):
         principal = client.principal()
         calendars = principal.calendars()
         for calendar in calendars:
-            _apple_url(calendar.url)
+            _client_url(getattr(principal, "client", None), calendar.url)
         return client, principal, calendars
     except Exception:
         client.close()
@@ -372,7 +384,7 @@ def create_calendar(principal, name):
 def list_events(calendar):
     events = calendar.events()
     for event in events:
-        _apple_url(event.url)
+        _client_url(getattr(calendar, "client", None), event.url)
     return events
 
 

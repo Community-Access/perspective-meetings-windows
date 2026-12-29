@@ -45,9 +45,19 @@ Source: "{#AppSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{group}\Perspective Meetings"; Filename: "{app}\Perspective Meetings.exe"
-Name: "{autodesktop}\Perspective Meetings"; Filename: "{app}\Perspective Meetings.exe"; Tasks: desktopicon
+Name: "{autodesktop}\Perspective Meetings"; Filename: "{app}\Perspective Meetings.exe"; Check: WantsDesktopIcon
 
 [Code]
+// The desktop shortcut: the task a person ticks in the wizard, or
+// /DESKTOPICON=yes, which QuillVille passes on a quiet first install
+// (QUILL owner decision 2026-12-29: "desktop icon, no to documentation").
+// A quiet update passes neither and keeps the previous install's choice.
+function WantsDesktopIcon(): Boolean;
+begin
+  Result := WizardIsTaskSelected('desktopicon') or
+    (Lowercase(ExpandConstant('{param:DESKTOPICON|no}')) = 'yes');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
@@ -78,3 +88,6 @@ begin
   if Failed then
     MsgBox('Some database files could not be removed. Close the app and remove them manually from ' + DataDir, mbError, MB_OK);
 end;
+
+// Stage and percentage for QuillVille's quiet installs (/PROGRESSFILE=).
+#include "progress-report.isi"

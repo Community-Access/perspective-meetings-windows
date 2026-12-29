@@ -16,6 +16,7 @@ import wx.lib.scrolledpanel
 
 from . import features
 from .calendar_sources import (
+    AgendaItem,
     adjacent_item,
     filter_items,
     google_item,
@@ -25,6 +26,7 @@ from .calendar_sources import (
 from .calendar_store import CalendarStore, validate_meeting_link
 from .calendar_view import (
     COLUMNS,
+    CREATION_DESTINATIONS,
     read_preferences,
     recurrence_text,
     sort_agenda,
@@ -36,6 +38,7 @@ from .context_help import bind_context_help, first_child, standard_buttons
 from .date_format import for_window
 from .diagnostics import log_event
 from .library import validate_url
+from .speech import announce
 
 
 def _google_beta_enabled(parent, data_dir):
@@ -180,6 +183,8 @@ def _event_link(event):
         from .outlook import meeting_join_url
 
         link = meeting_join_url(item.raw)
+    elif item.source == "DAV":
+        link = item.raw.get("meeting_link")
     else:
         link = item.raw.get("hangoutLink")
         if not link and item.source == "Google":
@@ -218,7 +223,7 @@ def _event_context_capabilities(event, *, data_dir, busy):
             or ("type" in raw and raw["type"] != "singleInstance")
             or raw.get("recurrence")
         )
-    elif item.source != "iCloud":
+    elif item.source not in ("iCloud", "DAV"):
         writable, link = False, None
     return bool(writable), bool(validate_url(link))
 
@@ -266,7 +271,9 @@ class ICloudAgendaEditDialog(wx.Dialog):
         self.repeat = wx.Choice(panel, choices=["None", "Daily", "Weekly"])
         self.repeat.SetStringSelection(snapshot["repeat"])
         form.Add(self.repeat, 0, wx.EXPAND | wx.ALL, 8)
-        form.Add(wx.StaticText(panel, label="Recurring iCloud events are not shown in this agenda."),
+        form.Add(wx.StaticText(
+            panel, label="Recurring iCloud and DAV occurrences are read-only in the agenda. "
+                        "Use the original calendar to change or delete them."),
                  0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         panel.SetSizer(form)
         panel.SetupScrolling()
@@ -623,11 +630,26 @@ class _CalendarContent:
         self._generation = 0
         self._remote_busy = False
         self._icloud_session = None
-        self._remote_items = {"Google": [], "Outlook": [], "iCloud": []}
+        self._dav_passwords = {}
+        self._dav_accounts = []
+        self._dav_accounts_error = False
+        if self.data_dir is not None:
+            try:
+                from .dav_account import DAVAccountStore
+
+                self._dav_accounts = DAVAccountStore(self.data_dir).list_accounts()
+                self._dav_accounts_error = False
+            except (OSError, ValueError):
+                self._dav_accounts = []
+                self._dav_accounts_error = True
+        self._remote_items = {"Google": [], "Outlook": [], "iCloud": [], "DAV": []}
         self._source_states = {"Google": "not connected", "Outlook": "not connected",
-                               "iCloud": "not loaded"}
+                               "iCloud": "not loaded", "DAV": "not loaded"}
         self._icloud_calendars = []
         self._icloud_calendar_filter = None
+        self._dav_calendars = []
+        self._calendar_filter = None
+        self._calendar_filter_options = []
         self._pending_selection = None
         self._executors = {name: ThreadPoolExecutor(max_workers=1, thread_name_prefix=name.lower())
                            for name in self._remote_items}
@@ -667,18 +689,23 @@ class _CalendarContent:
         choice_row.Add(self.view_choice, 0, wx.RIGHT, 16)
         choice_row.Add(wx.StaticText(self, label="Calendar sou&rce:"), 0,
                        wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        sources = ["Local", "iCloud", "Combined"]
+        sources = ["Local", "iCloud", "Combined", "All"]
         if self._google_enabled:
-            sources += ["All", "Google"]
+            sources.append("Google")
         if features.SHOW_REMOTE_CALENDARS:
             sources.append("Outlook")
+        sources.append("DAV")
         self.source_choice = wx.Choice(self, choices=sources)
+        if initial_source not in sources:
+            raise ValueError(f"The {initial_source} calendar source is unavailable.")
         self.source_choice.SetStringSelection(initial_source)
         choice_row.Add(self.source_choice, 0, wx.RIGHT, 16)
-        self.icloud_calendar_label = wx.StaticText(self, label="iClo&ud calendar:")
+        self.icloud_calendar_label = wx.StaticText(self, label="Calendar/acco&unt:")
         choice_row.Add(self.icloud_calendar_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.icloud_calendar_choice = wx.Choice(self, choices=["All iCloud calendars"])
+        self.icloud_calendar_choice = wx.Choice(self, choices=["All calendars"])
         self.icloud_calendar_choice.SetSelection(0)
+        self.calendar_label = self.icloud_calendar_label
+        self.calendar_choice = self.icloud_calendar_choice
         choice_row.Add(self.icloud_calendar_choice, 1)
         root.Add(choice_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
@@ -807,8 +834,8 @@ class _CalendarContent:
             + (("Google and Outlook refresh" if features.SHOW_REMOTE_CALENDARS else "Google refreshes")
                + " when selected. Agenda loads events for 90 days from the selected date. "
                if self._google_enabled else "")
-            + "In-app reminders require the app to be running and the device awake; "
-            "delivery is not guaranteed. New events are saved to the local calendar. "
+            +             "In-app reminders require the app to be running and the device awake; "
+            "delivery is not guaranteed. New events use the configured destination. "
             "Calendar backups include complete private meeting links and passcodes and are "
             "not encrypted. "
         )
@@ -826,8 +853,9 @@ class _CalendarContent:
                 self.view_choice: "Choose a day, week, month or future agenda list. Arrow keys "
                                   "preview; Enter or Tab applies.",
                 self.source_choice: "Choose a calendar source. Combined includes local and iCloud "
-                                    "events. Changing the filter does not change or delete events.",
-                self.icloud_calendar_choice: "Choose all iCloud calendars or one calendar. The "
+                                    "events; All includes every enabled and configured provider. "
+                                    "Changing the filter does not change or delete events.",
+                self.icloud_calendar_choice: "Choose all calendars or one account/calendar. The "
                                              "agenda updates without downloading again.",
                 self.source_status: "Read which calendar source has a problem and how to fix it. "
                                     "Press F5 to refresh calendars.",
@@ -838,8 +866,9 @@ class _CalendarContent:
                               "edits that field; on the meeting link line Enter offers Join meeting "
                               "or Copy link. Ctrl+C copies a line. Links and passcodes are never "
                               "shown.",
-                self.new_button: "Create a local event in a dialog. Ctrl+N creates a new meeting, "
-                                 "not an event.",
+                self.new_button: "Create an event at the global default destination. "
+                                 "The default can be changed in Event actions; unavailable "
+                                 "destinations report an error and are never substituted.",
                 self.details_button: "Show the selected event's details without editing it or "
                                      "opening its meeting link. Enter on an event does the same.",
                 self.edit_button: "Edit the selected event in a dialog. Remote events are changed "
@@ -853,7 +882,8 @@ class _CalendarContent:
                                        "stays open and says so. Escape does the same."}
                    if dialog else {}),
             },
-            "The calendar can show local and configured iCloud events. " + disclosure
+            "The calendar can show local, iCloud, Google, Outlook and configured DAV events. "
+            + disclosure
             + ("Choose Close or press Escape to return. " if dialog else
                "Use your application's navigation to leave this view. ")
             + "F1 does not save, discard, navigate, or reveal event contents.",
@@ -906,11 +936,22 @@ class _CalendarContent:
     def refresh_agenda(self, local_events=None, *, allow_prompt=False):
         self._local_events = (self._events_for_view(self.view_date)
                               if local_events is None else local_events)
-        self._remote_items = {"Google": [], "Outlook": [], "iCloud": []}
+        self._remote_items = {"Google": [], "Outlook": [], "iCloud": [], "DAV": []}
+        self._dav_calendars = []
         self._generation += 1
         generation = self._generation
+        self._rebuild_calendar_filters()
         self._render_agenda()
         self.agenda_date.SetValue(self.date_format.format(self.view_date))
+        if self.data_dir is not None:
+            try:
+                from .dav_account import DAVAccountStore
+
+                self._dav_accounts = DAVAccountStore(self.data_dir).list_accounts()
+                self._dav_accounts_error = False
+            except (OSError, ValueError):
+                self._dav_accounts = []
+                self._dav_accounts_error = True
         chosen = self.source_choice.GetStringSelection()
         sources = []
         if chosen in ("iCloud", "Combined", "All"):
@@ -922,6 +963,8 @@ class _CalendarContent:
             sources.append("Google")
         if features.SHOW_REMOTE_CALENDARS and chosen in ("Outlook", "All"):
             sources.append("Outlook")
+        if chosen in ("DAV", "All"):
+            sources.append("DAV")
         for source in self._source_states:
             if source not in sources and not (source == "Google" and google_disabled):
                 self._source_states[source] = "not loaded"
@@ -938,16 +981,65 @@ class _CalendarContent:
                 except (ValueError, OverflowError):
                     self._source_states[source] = "date range unsupported"
                     continue
-                args = (source, self.data_dir, start, end)
-                if source == "iCloud" and self._icloud_session:
-                    args += (self._icloud_session,)
-                future = self._executors[source].submit(self._load_remote, *args)
+                if source == "DAV":
+                    accounts, passwords = [], {}
+                    missing_password = False
+                    for account in self._dav_accounts:
+                        account_id = account.get("id")
+                        if not isinstance(account_id, str) or not account_id:
+                            continue
+                        accounts.append(account)
+                        if account.get("has_password") is True:
+                            continue
+                        password = self._dav_passwords.get(account_id)
+                        if allow_prompt and not password:
+                            password = self._prompt_dav_password(account)
+                            if password:
+                                self._dav_passwords[account_id] = password
+                        if password:
+                            passwords[account_id] = password
+                        else:
+                            missing_password = True
+                    if not accounts:
+                        self._source_states[source] = (
+                            "password required; press Refresh calendars to sign in"
+                            if missing_password else
+                            "account settings unavailable" if self._dav_accounts_error else
+                            "no accounts configured"
+                        )
+                        continue
+                    future = self._executors[source].submit(
+                        self._load_dav_remote, self.data_dir, accounts, start, end, passwords)
+                else:
+                    args = (source, self.data_dir, start, end)
+                    if source == "iCloud" and self._icloud_session:
+                        args += (self._icloud_session,)
+                    future = self._executors[source].submit(self._load_remote, *args)
                 self._futures[source] = future
                 future.add_done_callback(
                     lambda result, source=source, generation=generation, allow_prompt=allow_prompt:
                     wx.CallAfter(self._remote_loaded, source, generation, result, allow_prompt)
                 )
         self._show_source_status()
+
+    def _prompt_dav_password(self, account):
+        account_name = " ".join(str(account.get("display_name") or
+                                     account.get("username") or "DAV account").split())[:120]
+        with wx.PasswordEntryDialog(
+                self, f"Enter the password for {account_name}.\n\n"
+                "It is kept only in memory until this calendar closes and is not saved.",
+                "DAV calendar sign-in") as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return None
+            password = dialog.GetValue()
+            dialog.SetValue("")
+        return password or None
+
+    @staticmethod
+    def _load_dav_remote(data_dir, accounts, start, end, passwords):
+        from .dav_agenda import browse_accounts
+
+        return browse_accounts(data_dir, accounts, start, end, passwords)
 
     def _remote_range(self):
         current = self.view_date
@@ -969,7 +1061,7 @@ class _CalendarContent:
         if source == "iCloud":
             from .icloud_agenda import browse
 
-            return browse(data_dir, session)
+            return browse(data_dir, session, start=start, end=end)
         if source == "Google":
             from .google_agenda import GoogleAgenda
 
@@ -978,13 +1070,30 @@ class _CalendarContent:
                 return [], "not connected"
             client = GoogleAgenda.restore(path)
             events = client.list_events(start.isoformat(), end.isoformat())
-            return [google_item(event) for event in events], "connected"
+            items = []
+            for event in events:
+                item = google_item(event)
+                items.append(AgendaItem(
+                    item.source, item.event_id, item.title, item.start, item.end, item.raw,
+                    account_id=client.account_subject, calendar_id=client.calendar_id,
+                    calendar_name=client.calendar_name,
+                ))
+            return items, "connected"
         from .outlook import OutlookClient
 
         client = OutlookClient(data_dir)
         if client.restore() is None:
             return [], "not connected"
-        return [outlook_item(event) for event in client.list_events(start, end)], "connected"
+        account_id = client.account.get("home_account_id", "")
+        items = []
+        for event in client.list_events(start, end):
+            item = outlook_item(event)
+            items.append(AgendaItem(
+                item.source, item.event_id, item.title, item.start, item.end, item.raw,
+                account_id=account_id, calendar_id="primary",
+                calendar_name="Primary calendar",
+            ))
+        return items, "connected"
 
     def _remote_loaded(self, source, generation, future, allow_prompt=False):
         if self._closed or generation != self._generation or future.cancelled():
@@ -1001,14 +1110,27 @@ class _CalendarContent:
                 if removed:
                     state += "; previously selected calendar is unavailable; showing all"
                 self._remote_items[source], self._source_states[source] = items, state
+            elif source == "DAV":
+                items, calendars, failures, omitted = result
+                self._remote_items[source] = items
+                self._dav_calendars = calendars
+                count = len(self._dav_accounts)
+                state = "connected"
+                if failures:
+                    state += f"; {len(failures)} account(s) unavailable or need sign-in"
+                if omitted:
+                    state += f"; {omitted} unsupported events omitted"
+                if not count:
+                    state = "no accounts configured"
+                self._source_states[source] = state
             else:
                 self._remote_items[source], self._source_states[source] = result
         except Exception as exc:
             # Provider failures may contain private event data; never show or log them.
             self._remote_items[source] = []
             if source == "iCloud":
-                from .icloud_calendar import ICloudError
                 from .icloud_agenda import ICloudPasswordRequired
+                from .icloud_calendar import ICloudError
 
                 if isinstance(exc, ICloudPasswordRequired):
                     self._source_states[source] = "sign-in required; choose Refresh calendars to sign in"
@@ -1037,9 +1159,14 @@ class _CalendarContent:
                         "check account and agenda connection settings")
                 else:
                     self._source_states[source] = "unavailable; check connection or event time zones"
+            elif source == "DAV":
+                self._source_states[source] = (
+                    "unavailable; check DAV account settings, password, and connection"
+                )
             else:
                 log_event("outlook_list", status="failed", reason="unexpected")
                 self._source_states[source] = "unavailable; check connection or event time zones"
+        self._rebuild_calendar_filters()
         self._render_agenda()
         self._show_source_status()
         if allow_prompt and not any(self._source_states[name] == "loading"
@@ -1095,9 +1222,11 @@ class _CalendarContent:
         for source, values in self._remote_items.items():
             if source == "iCloud":
                 values = [item for item in self._filtered_icloud_items() if self._in_view(item)]
+            elif source == "DAV":
+                values = [item for item in values if self._in_view(item)]
             items.extend(values)
         selected = sort_agenda(
-            filter_items(items, self.source_choice.GetStringSelection()),
+            filter_items(items, self.source_choice.GetStringSelection(), self._calendar_filter),
             self.view_preferences["sort"], self.view_preferences["descending"],
         )
         self.events = [
@@ -1124,7 +1253,7 @@ class _CalendarContent:
                         self.agenda.SetItem(row, column, text)
             target_key = self._pending_selection or old_key
             for index, item in enumerate(selected):
-                if (item.source, item.event_id) == target_key:
+                if item.selection_key == target_key:
                     self.agenda.SetSelection(index)
                     self._pending_selection = None
                     break
@@ -1135,6 +1264,9 @@ class _CalendarContent:
 
     def _set_icloud_calendars(self, calendars):
         self._icloud_calendars = sorted(calendars, key=lambda item: (item[1].casefold(), item[0]))
+        if (self._calendar_filter is not None
+                and (self._calendar_filter[0] != "iCloud" or not self._calendar_filter[2])):
+            return False
         counts = {}
         for _, name in self._icloud_calendars:
             counts[name] = counts.get(name, 0) + 1
@@ -1150,25 +1282,131 @@ class _CalendarContent:
         if removed:
             self._icloud_calendar_filter = None
         self.icloud_calendar_choice.SetSelection(selected)
+        self._calendar_filter_options = [(None, labels[0])]
+        self._calendar_filter_options.extend(
+            (("iCloud", "", url), self.icloud_calendar_choice.GetString(index))
+            for index, (url, _name) in enumerate(self._icloud_calendars, 1)
+        )
+        self._calendar_filter = (
+            self._calendar_filter_options[selected][0] if selected else None
+        )
         self._choices_applied(self.icloud_calendar_choice)
         return removed
 
     def on_icloud_calendar_choice(self, _event):
         index = self.icloud_calendar_choice.GetSelection()
-        self._icloud_calendar_filter = self._icloud_calendars[index - 1][0] if index > 0 else None
+        selected = self._calendar_filter_options[index][0] if 0 <= index < len(
+            self._calendar_filter_options) else None
+        self._calendar_filter = selected
+        self._icloud_calendar_filter = (
+            selected[2] if selected is not None and selected[0] == "iCloud" and selected[2] else None
+        )
         self._pending_selection = None
         self._render_agenda()
         self._choices_applied()
         self.status.SetLabel(f"Showing {self.icloud_calendar_choice.GetStringSelection()}.")
 
+    def _rebuild_calendar_filters(self):
+        chosen = self.source_choice.GetStringSelection()
+        providers = {
+            "Local": chosen in ("Local", "All"),
+            "iCloud": chosen in ("iCloud", "Combined", "All"),
+            "Google": chosen in ("Google", "All"),
+            "Outlook": chosen in ("Outlook", "All"),
+            "DAV": chosen in ("DAV", "All"),
+        }
+        options = {}
+
+        def add(item):
+            if providers.get(item.source):
+                key = item.calendar_key
+                if item.source == "iCloud" and chosen in ("iCloud", "Combined"):
+                    label = item.calendar_name or item.raw.get("calendar_name") or "iCloud calendar"
+                elif item.source == "DAV":
+                    account = item.account_name or item.account_id or "DAV account"
+                    calendar = item.calendar_name or "calendar"
+                    label = (f"{account} — {calendar}" if chosen == "DAV"
+                             else f"DAV — {account} — {calendar}")
+                else:
+                    label = item.calendar_label
+                options.setdefault(key, label)
+
+        if providers["Local"]:
+            options.setdefault(("Local", "", "local"), "Local calendar")
+        for source, items in self._remote_items.items():
+            if providers.get(source):
+                for item in items:
+                    add(item)
+        if providers["iCloud"]:
+            for url, name in self._icloud_calendars:
+                label = name if chosen in ("iCloud", "Combined") else f"iCloud — {name}"
+                options.setdefault(("iCloud", "", url), label)
+        if providers["DAV"]:
+            for account_id, calendar_url, account_name, calendar_name in self._dav_calendars:
+                options.setdefault(
+                    ("DAV", account_id, calendar_url),
+                    (f"{account_name} — {calendar_name}" if chosen == "DAV"
+                     else f"DAV — {account_name} — {calendar_name}"),
+                )
+
+        for key, label in list(options.items()):
+            provider, account_id, _calendar_id = key
+            if provider == "Local" or not account_id:
+                continue
+            if provider == "DAV":
+                name = next((name for aid, _url, name, _calendar in self._dav_calendars
+                             if aid == account_id), "DAV account")
+                account_label = f"DAV — {name} — all calendars"
+            else:
+                account_label = f"{provider} account — all calendars"
+            options.setdefault((provider, account_id, ""), account_label)
+
+        if self._calendar_filter is not None and providers.get(self._calendar_filter[0]):
+            if self._calendar_filter not in options:
+                previous = dict(self._calendar_filter_options).get(
+                    self._calendar_filter, "Selected calendar")
+                options[self._calendar_filter] = previous.removesuffix(" (unavailable)") + " (unavailable)"
+
+        counts = {}
+        for label in options.values():
+            counts[label] = counts.get(label, 0) + 1
+        seen = {}
+        rows = []
+        for key, label in sorted(
+                options.items(), key=lambda entry: (entry[1].casefold(), entry[0])):
+            seen[label] = seen.get(label, 0) + 1
+            rows.append((key, f"{label} ({seen[label]})" if counts[label] > 1 else label))
+        all_label = "All iCloud calendars" if chosen in ("iCloud", "Combined") else (
+            "All DAV calendars" if chosen == "DAV" else "All calendars"
+        )
+        self._calendar_filter_options = [(None, all_label)] + rows
+        keys = [key for key, _label in self._calendar_filter_options]
+        if self._calendar_filter not in keys:
+            self._calendar_filter = None
+        self._icloud_calendar_filter = (
+            self._calendar_filter[2]
+            if (self._calendar_filter is not None and self._calendar_filter[0] == "iCloud"
+                and self._calendar_filter[2])
+            else None
+        )
+        labels = [label for _key, label in self._calendar_filter_options]
+        self.icloud_calendar_choice.Set(labels)
+        self.icloud_calendar_choice.SetSelection(keys.index(self._calendar_filter))
+        relevant_calendars = len(options)
+        visible = relevant_calendars > 1
+        if chosen in ("iCloud", "Combined"):
+            visible = bool(self._icloud_calendars)
+        self._show_controls((self.icloud_calendar_label, self.icloud_calendar_choice), visible)
+        self._choices_applied(self.icloud_calendar_choice)
+
     def _filtered_icloud_items(self):
         return [item for item in self._remote_items["iCloud"]
                 if self._icloud_calendar_filter is None
-                or item.raw["calendar_url"] == self._icloud_calendar_filter]
+                or item.calendar_key[2] == self._icloud_calendar_filter]
 
     def _column_text(self, item, column):
         if column == "source":
-            return item.source
+            return item.source_label
         if column == "title":
             return item.title
         if column == "recurrence":
@@ -1256,7 +1494,7 @@ class _CalendarContent:
     @staticmethod
     def _event_key(event):
         item = event.get("_agenda_item")
-        return (item.source if item else "Local", event["id"])
+        return item.selection_key if item else ("Local", event["id"])
 
     def _selected_event(self):
         index = self.agenda.GetSelection()
@@ -1279,19 +1517,16 @@ class _CalendarContent:
             names.append("Outlook")
         if chosen in ("iCloud", "Combined", "All"):
             names.append("iCloud")
+        if chosen in ("DAV", "All"):
+            names.append("DAV")
         return names
 
     def _show_source_status(self):
         names = (["Google"] if self._google_enabled else [])
         if features.SHOW_REMOTE_CALENDARS:
             names.append("Outlook")
-        names.append("iCloud")
-        self._show_controls(
-            (self.icloud_calendar_label, self.icloud_calendar_choice),
-            self.source_choice.GetStringSelection() in ("iCloud", "Combined", "All")
-            and self._source_states["iCloud"].startswith("connected")
-            and bool(self._icloud_calendars),
-        )
+        names.extend(("iCloud", "DAV"))
+        self._rebuild_calendar_filters()
         self.source_status.SetLabel(
             "Local: available; " + "; ".join(
                 f"{source}: {self._source_states[source]}" for source in names
@@ -1350,7 +1585,7 @@ class _CalendarContent:
             self._restore_focus(previous)
             return
         item = hit.item
-        if item.raw.get("read_only"):
+        if item.raw.get("read_only") and item.source != "DAV":
             self._show_details(
                 {"id": item.event_id, "_agenda_item": item}, from_agenda=False,
                 extra=[(f"Matched: {', '.join(sorted(hit.matched_fields))}", None),
@@ -1361,7 +1596,7 @@ class _CalendarContent:
         old_source = self.source_choice.GetStringSelection()
         if old_source not in (item.source, "Combined", "All"):
             self.source_choice.SetStringSelection("Combined")
-        self._pending_selection = (item.source, item.event_id)
+        self._pending_selection = item.selection_key
         day = item.start.date() if isinstance(item.start, datetime) else item.start
         if self._navigate(day):
             self.agenda.SetFocus()
@@ -1456,6 +1691,7 @@ class _CalendarContent:
         if not self._closed:
             self._closed = True
             self._icloud_session = None
+            getattr(self, "_dav_passwords", {}).clear()
             self._generation += 1
             for executor in self._executors.values():
                 executor.shutdown(wait=False, cancel_futures=True)
@@ -1643,7 +1879,7 @@ class _CalendarContent:
             self.status.SetLabel("No previous event found." if direction < 0 else "No next event found.")
             return
         day = target.start.date() if isinstance(target.start, datetime) else target.start
-        self._pending_selection = (target.source, target.event_id)
+        self._pending_selection = target.selection_key
         if self._navigate(day):
             self.agenda.SetFocus()
         else:
@@ -1782,6 +2018,8 @@ class _CalendarContent:
         elif item.source == "Outlook":
             repeat = {"occurrence": "Yes, part of a series", "exception": "Yes, changed occurrence",
                       "seriesMaster": "Yes", "singleInstance": "No"}.get(raw.get("type"))
+        elif item.source == "DAV":
+            repeat = "Yes, read-only occurrence" if raw.get("recurrence_id") else "No"
         elif raw.get("read_only"):
             repeat = "Yes, read-only occurrence"
         else:
@@ -1845,9 +2083,7 @@ class _CalendarContent:
             reminder = extra["reminder"] or "None"
         if reminder:
             lines.append((f"Reminder: {reminder}", "reminder_enabled" if local else None))
-        calendar_name = {"Local": "Local calendar", "Google": "Google", "Outlook": "Outlook"}.get(
-            item.source, f"iCloud, {_redact(raw.get('calendar_name', ''), 120)}".rstrip(", "))
-        lines.append((f"Calendar: {calendar_name}", None))
+        lines.append((f"Calendar: {_redact(item.calendar_label, 240)}", None))
         if not isinstance(item.start, datetime):
             lines.append(("All-day event; the end date shown is the last day.", None))
         return lines
@@ -2050,6 +2286,9 @@ class _CalendarContent:
         if selected is not None:
             can_change, can_join = _event_context_capabilities(
                 selected, data_dir=self.data_dir, busy=self._remote_busy)
+        dav_item = selected.get("_agenda_item") if selected else None
+        dav_selected = bool(dav_item and dav_item.source == "DAV")
+        dav_reviewable = dav_selected and not dav_item.raw.get("recurrence_id")
         has_data = self.data_dir is not None
         sync_ready = has_data and self.meeting_database is not None
         idle = not self._remote_busy
@@ -2063,7 +2302,20 @@ class _CalendarContent:
              selected is not None and can_change, True),
             ("Event", "Join meeting", self.on_join, selected is not None and can_join, True),
             ("Event", "New event...", self.on_new, True, True),
+            ("Event", "New local event...", self.on_new_local, True, True),
             ("Event", "New iCloud event...", self.on_new_icloud, True, True),
+            ("Event", "New Google event...", self.on_new_google,
+             google_ready, google),
+            ("Event", "New Outlook event from meeting...", self.on_new_outlook,
+             remote and sync_ready, remote),
+            ("Event", "New DAV event...", self.on_new_dav, has_data and idle, True),
+            ("Event", "New DAV event in another account/calendar...",
+             self.on_new_dav_alternate, has_data and idle and bool(self._dav_accounts),
+             bool(self._dav_accounts)),
+            ("Event", "Review DAV event for editing...",
+             self.on_edit, dav_reviewable and idle, dav_selected),
+            ("Event", "Review DAV event for deletion...",
+             self.on_delete, dav_reviewable and idle, dav_selected),
             ("Go", "Previous\tAlt+Left", self.on_previous, True, True),
             ("Go", "Next\tAlt+Right", self.on_next, True, True),
             ("Go", "Today", self.on_today, True, True),
@@ -2075,6 +2327,9 @@ class _CalendarContent:
             ("Go", "Recurring events...", self.on_recurring_events, True, True),
             ("View", "Calendar view", "view", True, True),
             ("View", "Calendar source", "source", True, True),
+            ("View", "Global default event destination", "destination", True, True),
+            ("View", "Use selected calendar as global default...",
+             self.on_set_selected_destination, has_data and self._calendar_filter is not None, True),
             ("View", "Sort by", "sort", True, True),
             ("View", "Sort order", "order", True, True),
             ("View", "Choose columns...", self.on_columns, True, True),
@@ -2101,6 +2356,11 @@ class _CalendarContent:
                                else (self.source_choice, self.on_source_choice))
             return (list(choice.GetStrings()), choice.GetSelection(),
                     lambda index: self._select_context_choice(choice, index, handler))
+        if key == "destination":
+            labels = list(CREATION_DESTINATIONS)
+            current = self.view_preferences["default_destination"]
+            return (labels, labels.index(current) if isinstance(current, str) else wx.NOT_FOUND,
+                    lambda index: self._set_default_destination(labels[index]))
         visible = self.view_preferences["visible"]
         if key == "sort":
             return ([COLUMNS[column] for column in visible],
@@ -2112,6 +2372,45 @@ class _CalendarContent:
     def _set_jump_unit(self, unit):
         self.jump_unit = unit
         self._set_status(f"Previous and Next now jump by {unit.lower()}.", speak=True)
+
+    def _set_default_destination(self, destination):
+        if destination not in CREATION_DESTINATIONS:
+            raise ValueError("Choose a supported event destination.")
+        self.view_preferences["default_destination"] = destination
+        self._save_view_preferences()
+        self._set_status(f"Global default event destination is {destination}.", speak=True)
+
+    def on_set_selected_destination(self, _event):
+        key = self._calendar_filter
+        if key is None or not key[2]:
+            self._set_status("Choose an individual calendar, not an account, as the default.",
+                             speak=True)
+            return
+        provider, account_id, calendar_id = key
+        if provider == "Local":
+            self._set_default_destination("Local")
+            return
+        if provider == "iCloud":
+            try:
+                from .icloud_account import ICloudAccountStore
+
+                account = ICloudAccountStore(self.data_dir).load()
+                account_id = account["email"].strip().casefold() if account else ""
+            except (OSError, ValueError, KeyError):
+                account_id = ""
+        if not account_id:
+            self._set_status("The account identity is unavailable. Refresh calendars first.",
+                             speak=True)
+            return
+        label = dict(self._calendar_filter_options).get(key, provider)
+        if label.endswith(" (unavailable)"):
+            self._set_status("This calendar is unavailable. Refresh calendars first.", speak=True)
+            return
+        self.view_preferences["default_destination"] = {
+            "provider": provider, "account_id": account_id, "calendar_id": calendar_id,
+        }
+        self._save_view_preferences()
+        self._set_status(f"Global default event destination: {label}.", speak=True)
 
     def _select_context_choice(self, choice, index, handler):
         if index != choice.GetSelection():
@@ -2251,6 +2550,77 @@ class _CalendarContent:
         self._open_editor(event=selected, focus=focus)
 
     def on_new(self, _event):
+        self._create_event(self.view_preferences["default_destination"])
+
+    def _create_event(self, destination):
+        if isinstance(destination, dict):
+            self._create_specific_destination(destination)
+            return
+        if destination == "Local":
+            self._open_editor()
+        elif destination == "iCloud":
+            self.on_new_icloud(None)
+        elif destination == "Google":
+            self.on_new_google(None)
+        elif destination == "Outlook":
+            self.on_new_outlook(None)
+        else:
+            self.on_new_dav(None)
+
+    def _create_specific_destination(self, destination):
+        provider = destination["provider"]
+        account_id, calendar_id = destination["account_id"], destination["calendar_id"]
+        if self.data_dir is None:
+            self._set_status("The configured calendar is unavailable; no event was created.",
+                             speak=True)
+            return
+        if provider == "DAV":
+            self._start_new_dav(exact=destination)
+            return
+        if provider == "iCloud":
+            from .icloud_account import ICloudAccountStore
+
+            try:
+                account = ICloudAccountStore(self.data_dir).load()
+                if not account or account["email"].strip().casefold() != account_id:
+                    raise ValueError
+            except (OSError, ValueError, KeyError):
+                self._set_status("The default iCloud account is unavailable or changed; "
+                                 "no event was created.", speak=True)
+                return
+            from .icloud_ui import open_icloud
+
+            open_icloud(self, calendar_url=calendar_id, account_override=account)
+        elif provider == "Google":
+            if not self._google_enabled or not self._google_is_available():
+                self._set_status("The default Google calendar is unavailable; no event was created.",
+                                 speak=True)
+                return
+            from .google_beta_ui import open_google_beta
+
+            open_google_beta(self, self.data_dir, expected_destination=(account_id, calendar_id))
+        elif provider == "Outlook":
+            if (not features.SHOW_REMOTE_CALENDARS or self.meeting_database is None
+                    or calendar_id != "primary"):
+                self._set_status("The default Outlook calendar is unavailable; no event was created.",
+                                 speak=True)
+                return
+            from .library import Library
+            from .outlook_ui import open_outlook
+
+            def saved_meetings():
+                library = Library(self.meeting_database)
+                try:
+                    return library.list_meetings()
+                finally:
+                    library.close()
+
+            open_outlook(self, self.data_dir, meetings_provider=saved_meetings,
+                         expected_account=account_id)
+        if self.source_choice.GetStringSelection() in (provider, "All", "Combined"):
+            self.refresh_agenda()
+
+    def on_new_local(self, _event):
         self._open_editor()
 
     def _open_editor(self, *, event=None, focus=None):
@@ -2301,6 +2671,190 @@ class _CalendarContent:
         open_icloud(self, calendar_url=self._icloud_calendar_filter)
         if self.source_choice.GetStringSelection() in ("iCloud", "Combined", "All"):
             self.refresh_agenda()
+
+    def on_new_google(self, _event):
+        if not self._google_enabled or not self._google_is_available():
+            self._set_status(
+                "Google event creation is unavailable. Enable Google integrations and restart.",
+                speak=True,
+            )
+            return
+        if self.data_dir is None:
+            self._set_status("Google event creation requires app data.", speak=True)
+            return
+        from .google_beta_ui import open_google_beta
+
+        open_google_beta(self, self.data_dir)
+        if self.source_choice.GetStringSelection() in ("Google", "All"):
+            self.refresh_agenda()
+
+    def on_new_outlook(self, _event):
+        if (not features.SHOW_REMOTE_CALENDARS or self.data_dir is None
+                or self.meeting_database is None):
+            self._set_status(
+                "Outlook event creation requires the enabled Outlook integration and a saved meeting.",
+                speak=True,
+            )
+            return
+        from .library import Library
+        from .outlook_ui import open_outlook
+
+        def saved_meetings():
+            library = Library(self.meeting_database)
+            try:
+                return library.list_meetings()
+            finally:
+                library.close()
+
+        open_outlook(self, self.data_dir, meetings_provider=saved_meetings)
+        if self.source_choice.GetStringSelection() in ("Outlook", "All"):
+            self.refresh_agenda()
+
+    def on_new_dav(self, _event):
+        self._start_new_dav()
+
+    def on_new_dav_alternate(self, _event):
+        self._start_new_dav(alternate=True)
+
+    def _start_new_dav(self, *, alternate=False, exact=None):
+        if self._remote_busy:
+            self._set_status("Wait for the current remote calendar operation.", speak=True)
+            return
+        if self.data_dir is None:
+            self._set_status("DAV event creation requires app data.", speak=True)
+            return
+        from .dav_account import DAVAccountError, DAVAccountStore
+
+        try:
+            account_store = DAVAccountStore(self.data_dir)
+            accounts = account_store.list_accounts()
+            default = ({"account_id": exact["account_id"], "url": exact["calendar_id"]}
+                       if exact else None if alternate else account_store.get_default("calendar"))
+        except (DAVAccountError, OSError, ValueError):
+            self._set_status("Could not read DAV calendar account settings.", speak=True)
+            return
+        if not accounts:
+            self._set_status("Configure a DAV account before creating a DAV event.", speak=True)
+            return
+        account = next((value for value in accounts
+                        if default and value.get("id") == default.get("account_id")), None)
+        if exact and account is None:
+            self._set_status("The default DAV account is unavailable; no event was created.",
+                             speak=True)
+            return
+        if account is None:
+            names = [f"{value.get('display_name') or value.get('username') or 'DAV account'}"
+                     for value in accounts]
+            with wx.SingleChoiceDialog(
+                self, ("Choose a DAV account explicitly for this alternate destination."
+                       if alternate else
+                       "Choose a DAV account explicitly. The configured default account is "
+                       "unavailable." if default else
+                       "Choose the DAV account for this new event. No account default is set."),
+                "Choose DAV account", names,
+            ) as dialog:
+                if dialog.ShowModal() != wx.ID_OK:
+                    return
+                account = accounts[dialog.GetSelection()]
+        password = self._dav_passwords.get(account["id"])
+        if not password and not account.get("has_password"):
+            password = self._prompt_dav_password(account)
+            if not password:
+                return
+            self._dav_passwords[account["id"]] = password
+        self._submit_remote(
+            "DAV",
+            lambda: self._open_dav_account(account["id"], password),
+            lambda result: self._choose_dav_destination(account, default, result, strict=bool(exact)),
+        )
+
+    def _open_dav_account(self, account_id, password):
+        from .dav_agenda import open_account
+
+        return open_account(self.data_dir, account_id, password)
+
+    def _choose_dav_destination(self, selected_account, default, result, *, strict=False):
+        from .dav_agenda import DAVAgendaError
+        from .dav_calendar import DAVCalendarError
+
+        client, account, calendars = result
+        submitted = False
+        try:
+            if self._closed:
+                return
+            options = []
+            for calendar in calendars:
+                try:
+                    url = client.dav_policy.validate(str(calendar.url))
+                except Exception:  # noqa: BLE001 - untrusted server collection
+                    continue
+                name = " ".join(str(calendar.name or "").split())[:120] or "(Unnamed calendar)"
+                options.append((url, name))
+            if not options:
+                raise ValueError("No supported DAV calendars were discovered.")
+            default_url = (default.get("url") if default
+                           and default.get("account_id") == selected_account.get("id") else None)
+            selected = next((index for index, option in enumerate(options)
+                             if option[0] == default_url), None)
+            if selected is None:
+                if strict:
+                    raise ValueError("The default DAV calendar is unavailable; no event was created.")
+                if default_url:
+                    wx.MessageBox(
+                        "The configured DAV default calendar is unavailable. Choose another "
+                        "calendar explicitly or cancel; no destination was substituted.",
+                        "DAV default calendar unavailable", wx.OK | wx.ICON_WARNING, self,
+                    )
+                with wx.SingleChoiceDialog(
+                    self, "Choose the DAV calendar for this event.",
+                    "Choose DAV calendar", [name for _url, name in options],
+                ) as chooser:
+                    if chooser.ShowModal() != wx.ID_OK:
+                        return
+                    selected = chooser.GetSelection()
+            calendar_url, calendar_name = options[selected]
+            from .dav_event_editor import DAVEventEditorDialog
+
+            with DAVEventEditorDialog(self, initial_date=self.view_date) as editor:
+                if editor.ShowModal() != wx.ID_OK:
+                    return
+                values = editor.values
+            if values is None:
+                return
+            start, end = values["start"], values["end"]
+            timing_zone = "all-day, exclusive end" if values["all_day"] else values["zone"]
+            timing = f"{start} to {end} ({timing_zone})"
+            account_name = " ".join(
+                str(account.get("display_name") or account.get("username") or "DAV account").split()
+            )[:120]
+            if wx.MessageBox(
+                f"Create this event in its selected DAV calendar?\n\n"
+                f"Account: {account_name}\nCalendar: {calendar_name}\n"
+                f"Title: {values['title']}\n{timing}\n\n"
+                "This creates a non-recurring event without invitations. The event is sent "
+                "only after this confirmation.",
+                "Confirm DAV event creation",
+                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self,
+            ) != wx.YES:
+                return
+
+            def create():
+                from .dav_calendar import create_event
+
+                try:
+                    return create_event(client, calendar_url, values)
+                finally:
+                    client.close()
+
+            self._submit_remote("DAV", create, lambda _url: self._remote_changed())
+            submitted = True
+        except (DAVAgendaError, DAVCalendarError, ValueError) as exc:
+            self._show_error("DAV calendar", ValueError(str(exc)))
+        except Exception:  # noqa: BLE001 - provider data stays private
+            self._show_error("DAV calendar", ValueError("Could not prepare the selected calendar."))
+        finally:
+            if not submitted:
+                client.close()
 
     def on_join(self, _event):
         selected = self._selected_event()
@@ -2471,14 +3025,20 @@ class _CalendarContent:
 
     def _remote_done(self, source, future, done):
         if self._closed:
+            if source == "DAV" and future.done() and not future.cancelled():
+                try:
+                    result = future.result()
+                    result[0].close()
+                except Exception:  # noqa: BLE001 - cleanup only
+                    pass
             return
         self._remote_busy = False
         try:
             result = future.result()
         except Exception as exc:
             if source == "iCloud":
-                from .icloud_calendar import ICloudError
                 from .icloud_agenda import ICloudPasswordRequired
+                from .icloud_calendar import ICloudError
 
                 if isinstance(exc, ICloudPasswordRequired):
                     self._icloud_session = None
@@ -2489,6 +3049,22 @@ class _CalendarContent:
                            "The iCloud operation failed or its outcome is uncertain. Check Apple "
                            "Calendar before retrying; refresh and review the event.")
                 self._show_error("iCloud calendar", ValueError(message))
+                return
+            if source == "DAV":
+                from .dav_agenda import DAVAgendaError, DAVPasswordRequired
+                from .dav_calendar import DAVCalendarConflict, DAVCalendarError
+
+                if isinstance(exc, DAVPasswordRequired):
+                    message = ("The DAV password is no longer available. Refresh calendars "
+                               "and enter the password before reviewing the event.")
+                elif isinstance(exc, DAVCalendarConflict):
+                    message = str(exc)
+                elif isinstance(exc, (DAVCalendarError, DAVAgendaError)):
+                    message = str(exc)
+                else:
+                    message = ("The DAV operation failed or its result is uncertain. Refresh the "
+                               "calendar and check the provider before retrying.")
+                self._show_error("DAV calendar", ValueError(message))
                 return
             from .google_calendar import (
                 GoogleConflict,
@@ -2522,9 +3098,53 @@ class _CalendarContent:
         if self._remote_busy:
             self.status.SetLabel("Wait for the current remote calendar operation.")
             return
+        if item.source == "DAV":
+            if item.raw.get("recurrence_id"):
+                self._set_status("DAV recurring occurrences are read-only here. "
+                                 "Use the original calendar to change the series.", speak=True)
+                return
+            if self.data_dir is None:
+                self._set_status("DAV event changes require app data.", speak=True)
+                return
+            from .dav_account import DAVAccountError, DAVAccountStore
+
+            try:
+                accounts = DAVAccountStore(self.data_dir).list_accounts()
+            except (DAVAccountError, OSError, ValueError):
+                self._set_status("Could not read DAV account settings.", speak=True)
+                return
+            account_id = item.raw.get("account_id")
+            account = next((value for value in accounts if value.get("id") == account_id), None)
+            if account is None:
+                self._set_status("The DAV account is unavailable. Refresh calendars.", speak=True)
+                return
+            password = self._dav_passwords.get(account_id)
+            if not password and not account.get("has_password"):
+                password = self._prompt_dav_password(account)
+                if not password:
+                    return
+                self._dav_passwords[account_id] = password
+            calendar_url, event_url = item.raw.get("calendar_url"), item.raw.get("event_url")
+            if not isinstance(calendar_url, str) or not isinstance(event_url, str):
+                self._set_status("The selected DAV event reference is unavailable.", speak=True)
+                return
+            from .dav_agenda import load_event_for_review
+
+            self._submit_remote(
+                "DAV",
+                lambda: load_event_for_review(
+                    self.data_dir, account_id, calendar_url, event_url, password
+                ),
+                lambda result: self._confirm_dav(item, result, delete=delete),
+            )
+            return
         if item.source == "Google" and not self._require_google():
             return
         if item.source == "iCloud":
+            if item.raw.get("read_only"):
+                self._set_status("iCloud recurring occurrences are read-only here. "
+                                 "Use the original calendar to change the series.", speak=True)
+                return
             from . import icloud_agenda
 
             session = self._icloud_session
@@ -2545,6 +3165,9 @@ class _CalendarContent:
                 from .google_agenda import GoogleAgenda
 
                 client = GoogleAgenda.restore(self.data_dir / "google-agenda-account.dat")
+                if ((item.account_id and item.account_id != client.account_subject)
+                        or (item.calendar_id and item.calendar_id != client.calendar_id)):
+                    raise ValueError("The Google account or calendar changed. Refresh first.")
                 if not client.write_access:
                     raise ValueError("Google was connected read-only.")
                 snapshot = client.get_event(item.event_id)
@@ -2554,6 +3177,9 @@ class _CalendarContent:
             client = OutlookClient(self.data_dir)
             if client.restore() is None:
                 raise ValueError("Outlook is not connected.")
+            if (item.account_id
+                    and item.account_id != client.account.get("home_account_id", "")):
+                raise ValueError("The Outlook account changed. Refresh first.")
             client.authorize_write()
             return client, client.get_event_for_edit(item.event_id)
 
@@ -2596,8 +3222,8 @@ class _CalendarContent:
                         f"\nRepeat: {schedule['repeat']}; every {schedule['interval']}, "
                         f"{schedule['count']} occurrence(s)")
             if schedule["repeat"] != "None":
-                preview += ("\nRecurring iCloud events are not shown in this agenda; "
-                            "use the iCloud Calendar editor to find the series.")
+                preview += ("\nThe recurring series will appear as read-only occurrences "
+                            "in the agenda; use the iCloud Calendar editor for later changes.")
         if wx.MessageBox(
             f"{action} this iCloud event in its original calendar?\n\n{title}\n{details}{preview}\n\n"
             "The change applies to the whole series and may affect other calendar clients.",
@@ -2617,6 +3243,82 @@ class _CalendarContent:
             lambda: icloud_agenda.change(self.data_dir, item.raw, snapshot, **kwargs),
             lambda _: self._remote_changed(),
         )
+
+    def _confirm_dav(self, item, result, *, delete):
+        from .dav_calendar import delete_event, update_event
+        from .dav_event_editor import DAVEventEditorDialog
+
+        client, account, calendar, snapshot = result
+        submitted = False
+        try:
+            details = snapshot.details
+            title = " ".join(str(details.get("title") or "(No title)").split())[:255]
+            account_name = " ".join(
+                str(account.get("display_name") or account.get("username") or "DAV account")
+                .split()
+            )[:120]
+            calendar_name = " ".join(str(calendar.name or "").split())[:120] or "(Unnamed calendar)"
+            if details.get("all_day"):
+                timing = (f"{details['start']} to {details['end']} "
+                          "(all-day; end date is exclusive)")
+            else:
+                timing = f"{details['start']} to {details['end']} ({details['zone']})"
+            repeat = details.get("repeat", "None")
+            if delete:
+                series_note = ("\nThis is a repeating series; deleting removes the whole "
+                               "remote resource." if repeat != "None" else "")
+                if wx.MessageBox(
+                    f"Delete this DAV event from its original calendar?\n\n"
+                    f"Account: {account_name}\nCalendar: {calendar_name}\n"
+                    f"Title: {title}\n{timing}{series_note}\n\n"
+                    "Only the reviewed event version will be deleted. DAV events with "
+                    "attendees or unsupported data cannot be changed here.",
+                    "Confirm DAV event deletion",
+                    wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self,
+                ) != wx.YES:
+                    return
+                operation = lambda: delete_event(client, snapshot)
+            else:
+                with DAVEventEditorDialog(self, details=details) as editor:
+                    if editor.ShowModal() != wx.ID_OK:
+                        return
+                    changes = editor.changes
+                if not changes:
+                    return
+                changed_fields = ", ".join(
+                    key.replace("_", " ") for key in changes if key not in ("start", "end")
+                ) or "schedule"
+                schedule = ""
+                if "start" in changes:
+                    end = changes["end"]
+                    suffix = " (exclusive)" if details.get("all_day") else ""
+                    schedule = f"\nNew start: {changes['start']}\nNew end: {end}{suffix}"
+                new_title = (f"\nNew title: {changes['title']}"
+                             if "title" in changes else "")
+                if wx.MessageBox(
+                    f"Update this DAV event in its original calendar?\n\n"
+                    f"Account: {account_name}\nCalendar: {calendar_name}\n"
+                    f"Title: {title}{new_title}\n{timing}{schedule}\n"
+                    f"Fields changed: {changed_fields}\n\n"
+                    "The event has no supported invitation workflow. No change is sent "
+                    "unless you confirm.",
+                    "Confirm DAV event edit",
+                    wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self,
+                ) != wx.YES:
+                    return
+                operation = lambda: update_event(client, snapshot, changes)
+
+            def change():
+                try:
+                    return operation()
+                finally:
+                    client.close()
+
+            self._submit_remote("DAV", change, lambda _result: self._remote_changed())
+            submitted = True
+        finally:
+            if not submitted:
+                client.close()
 
     def _confirm_remote(self, source, result, *, delete):
         if source == "Google" and not self._require_google():
@@ -2718,8 +3420,8 @@ class _CalendarContent:
 
 
 def _validate_initial_source(initial_source):
-    if initial_source not in ("Local", "iCloud", "Combined"):
-        raise ValueError("Choose Local, iCloud, or Combined.")
+    if initial_source not in ("Local", "iCloud", "Combined", "All", "Google", "Outlook", "DAV"):
+        raise ValueError("Choose a supported calendar source.")
 
 
 class CalendarPanel(_CalendarContent, wx.lib.scrolledpanel.ScrolledPanel):
@@ -2770,8 +3472,7 @@ def open_calendar(parent, database_path, meeting=None, initial_source="Local", *
     ``meeting`` uses name/url (or title/meeting_link) to prefill an unsaved local event.
     """
     try:
-        if initial_source not in ("Local", "iCloud", "Combined"):
-            raise ValueError("Choose Local, iCloud, or Combined.")
+        _validate_initial_source(initial_source)
         if meeting is not None:
             validate_meeting_link(meeting.get("url", meeting.get("meeting_link", "")))
             if not isinstance(meeting.get("name", meeting.get("title", "")), str):

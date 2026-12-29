@@ -1,10 +1,16 @@
 # Perspective Meetings for Windows
 
-Perspective Meetings for Windows 2.1.2 is a local-first wxPython app. Create
+Perspective Meetings for Windows 2.2.0 is a local-first wxPython app. Create
 and organize meeting links, search by name or folder, view details, explicitly
 join, move meetings to Trash and restore them. The local calendar supports day,
 week, month and agenda views, event editing and in-app reminders while the app
 is running. The native menu bar and command palette share the same actions.
+
+An optional local MCP server allows trusted clients to read and change meeting
+and local calendar data. See [MCP setup and security](MCP.md).
+Perspective Meetings also supports multiple Fastmail and custom DAV accounts;
+see [DAV setup and limitations](DAV-IMPLEMENTATION.md). Live provider
+compatibility has not yet been verified.
 
 Developed in partnership with Techopolis, this Windows companion would not be
 possible without the team's original work and innovation. Read the

@@ -4,7 +4,7 @@ import wx
 import wx.lib.scrolledpanel
 
 from .contacts_editor import ContactEditor
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 from .speech import announce
 
 
@@ -26,6 +26,8 @@ class NewDAVContactDialog(wx.Dialog):
             self.inputs[1]: "Enter a family name, a given name, or both.",
             self.inputs[2]: "Optionally enter an email address.",
             self.inputs[3]: "Optionally enter a phone number.",
+            **standard_buttons(self, ok="Review the new contact before it is sent to the server.",
+                               cancel="Create no contact."),
         }, "Enter contact details. You will be asked to confirm before sending them.",
             title="New DAV Contact Help")
         self.inputs[0].SetFocus()

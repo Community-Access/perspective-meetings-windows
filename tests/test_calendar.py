@@ -315,6 +315,16 @@ def test_dav_create_uses_discovered_calendar_and_does_not_fallback_from_stale_de
     calls = []
 
     class Choice:
+        # bind_context_help gives the stock dialog's list and buttons F1 help.
+        def GetChildren(self):
+            return []
+
+        def FindWindow(self, _id):
+            return None
+
+        def Bind(self, *_args, **_kwargs):
+            pass
+
         def __init__(self, _parent, _message, _title, choices):
             self.choices = choices
 

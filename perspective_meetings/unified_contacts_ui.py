@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import wx
 
+from .context_help import bind_context_help, first_child, standard_buttons
 from .unified_contacts import (
     Destination,
     DestinationError,
@@ -36,6 +37,15 @@ class NewContactDialog(wx.Dialog):
             root.Add(control, 0, wx.ALL | wx.EXPAND, 8)
         root.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.ALL | wx.EXPAND, 8)
         self.SetSizerAndFit(root)
+        bind_context_help(self, {
+            self.inputs[0]: "Enter a given name, a family name, or both.",
+            self.inputs[1]: "Enter a family name, a given name, or both.",
+            self.inputs[2]: "Optionally enter an email address.",
+            self.inputs[3]: "Optionally enter a phone number.",
+            **standard_buttons(self, ok="Review the new contact before it is created.",
+                               cancel="Create no contact."),
+        }, f"Create a contact in {destination}. You are asked to confirm before it is sent.",
+            title="New Contact Help")
         self.inputs[0].SetFocus()
 
     def values(self):
@@ -84,7 +94,7 @@ class UnifiedContactsDialog(wx.Dialog):
         root.Add(wx.StaticText(
             self, label="The All Contacts default is separate from the DAV browser's default."),
             0, wx.LEFT | wx.RIGHT, 8)
-        root.Add(wx.StaticText(self, label="New contact &destination:"), 0, wx.LEFT, 8)
+        root.Add(wx.StaticText(self, label="New contact des&tination:"), 0, wx.LEFT, 8)
         self.destination = wx.Choice(self)
         root.Add(self.destination, 0, wx.ALL | wx.EXPAND, 8)
         buttons = wx.BoxSizer(wx.HORIZONTAL)
@@ -97,9 +107,29 @@ class UnifiedContactsDialog(wx.Dialog):
         self.status = wx.TextCtrl(self, style=wx.TE_MULTILINE | wx.TE_READONLY,
                                   size=self.FromDIP((-1, 90)))
         root.Add(self.status, 0, wx.ALL | wx.EXPAND, 8)
-        root.Add(wx.Button(self, wx.ID_CANCEL, "Close"), 0, wx.ALL | wx.ALIGN_RIGHT, 8)
+        close = wx.Button(self, wx.ID_CANCEL, "Close")
+        root.Add(close, 0, wx.ALL | wx.ALIGN_RIGHT, 8)
         self.SetSizer(root)
         self.SetSize(self.FromDIP((700, 650)))
+        bind_context_help(self, {
+            self.filter: "Show every provider and account, or only one provider or account.",
+            self.search: "Type part of a name to narrow the list. Clear it to see everyone again.",
+            self.list: "Contacts from every source, each named with its provider and account. "
+                       "Contacts are never merged or copied between accounts.",
+            self.refresh: "Read the contact sources again.",
+            self.password: "Enter the password of an account that has none saved. It is kept "
+                           "only while All Contacts is open.",
+            self.edit: "Open the selected contact in its own provider's editor.",
+            self.destination: "Choose the account a new contact goes to.",
+            self.new: "Create a contact in the chosen destination, after review and "
+                      "confirmation.",
+            self.set_default: "Remember the chosen destination for new contacts in All "
+                              "Contacts. This is separate from the DAV browser's default.",
+            self.status: "Read which sources loaded, and any that could not.",
+            close: "Close All Contacts. Escape does the same.",
+        }, "All Contacts lists your contacts from every configured account in one place. "
+           "Contacts stay in their own accounts and are edited there.",
+            title="All Contacts Help")
         self.Bind(wx.EVT_TIMER, self._finish, self.timer)
         self.Bind(wx.EVT_CLOSE, self.on_close)
         self.Bind(wx.EVT_BUTTON, self.on_close, id=wx.ID_CANCEL)
@@ -186,6 +216,13 @@ class UnifiedContactsDialog(wx.Dialog):
             return
         with wx.SingleChoiceDialog(self, "Choose the account to connect:",
                                    "Contact account", [source.name for source in sources]) as choice:
+            bind_context_help(choice, {
+                first_child(choice, wx.ListBox): "Use the arrow keys to choose the account to "
+                                                 "connect.",
+                **standard_buttons(choice, ok="Enter the password for the selected account next.",
+                                   cancel="Connect no account."),
+            }, "Choose which account to connect with a password for this session.",
+                title="Contact Account Help")
             if choice.ShowModal() != wx.ID_OK:
                 return
             index = choice.GetSelection()
@@ -196,6 +233,13 @@ class UnifiedContactsDialog(wx.Dialog):
             self, f"Enter the password for {source.name}. It is not saved and is kept "
                   "only while All Contacts is open.", "Contact account password"
         ) as dialog:
+            bind_context_help(dialog, {
+                first_child(dialog, wx.TextCtrl): "Type or paste the account's password. "
+                                                  "Characters are hidden.",
+                **standard_buttons(dialog, ok="Connect the account and refresh the list.",
+                                   cancel="Leave the account disconnected."),
+            }, "The password is not saved and is kept only while All Contacts is open.",
+                title="Contact Account Password Help")
             if dialog.ShowModal() != wx.ID_OK:
                 return
             password = dialog.GetValue()

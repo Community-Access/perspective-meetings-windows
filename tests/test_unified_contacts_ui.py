@@ -168,6 +168,16 @@ def test_password_is_requested_only_on_action_and_bound_to_account(monkeypatch, 
         Source("dav:1", "custom", "DAV account", AccountAdapter())])
 
     class Choice:
+        # bind_context_help gives the stock dialog's list and buttons F1 help.
+        def GetChildren(self):
+            return []
+
+        def FindWindow(self, _id):
+            return None
+
+        def Bind(self, *_args, **_kwargs):
+            pass
+
         cancelled = False
 
         def __init__(self, *args):

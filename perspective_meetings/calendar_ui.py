@@ -38,7 +38,6 @@ from .context_help import bind_context_help, first_child, standard_buttons
 from .date_format import for_window
 from .diagnostics import log_event
 from .library import validate_url
-from .speech import announce
 
 
 def _google_beta_enabled(parent, data_dir):
@@ -882,8 +881,8 @@ class _CalendarContent:
                                        "stays open and says so. Escape does the same."}
                    if dialog else {}),
             },
-            "The calendar can show local, iCloud, Google, Outlook and configured DAV events. "
-            + disclosure
+            "The calendar can show local and configured iCloud events, and events from "
+            "configured DAV accounts. " + disclosure
             + ("Choose Close or press Escape to return. " if dialog else
                "Use your application's navigation to leave this view. ")
             + "F1 does not save, discard, navigate, or reveal event contents.",
@@ -1029,6 +1028,24 @@ class _CalendarContent:
                 self, f"Enter the password for {account_name}.\n\n"
                 "It is kept only in memory until this calendar closes and is not saved.",
                 "DAV calendar sign-in") as dialog:
+            bind_context_help(
+                dialog,
+                {
+                    first_child(dialog, wx.TextCtrl): (
+                        "Type or paste the password for this DAV account. Characters are "
+                        "hidden, and the password is kept in memory only until the calendar "
+                        "closes."
+                    ),
+                    **standard_buttons(
+                        dialog,
+                        ok="Sign in to this DAV account for this calendar session.",
+                        cancel="Leave this DAV account disconnected.",
+                    ),
+                },
+                "Sign in to a DAV account for this calendar session only. The password is "
+                "not saved; save it in Preferences > Manage DAV account if you want to.",
+                title="DAV Sign-in Help",
+            )
             if dialog.ShowModal() != wx.ID_OK:
                 return None
             password = dialog.GetValue()
@@ -2753,6 +2770,22 @@ class _CalendarContent:
                        "Choose the DAV account for this new event. No account default is set."),
                 "Choose DAV account", names,
             ) as dialog:
+                bind_context_help(
+                    dialog,
+                    {
+                        first_child(dialog, wx.ListBox): (
+                            "Use the arrow keys to choose the DAV account for the new event."
+                        ),
+                        **standard_buttons(
+                            dialog,
+                            ok="Use the selected account and choose one of its calendars next.",
+                            cancel="Create no DAV event.",
+                        ),
+                    },
+                    "Choose which DAV account receives the new event. Accounts are set up "
+                    "in Preferences > Manage DAV account.",
+                    title="Choose DAV Account Help",
+                )
                 if dialog.ShowModal() != wx.ID_OK:
                     return
                 account = accounts[dialog.GetSelection()]
@@ -2809,6 +2842,22 @@ class _CalendarContent:
                     self, "Choose the DAV calendar for this event.",
                     "Choose DAV calendar", [name for _url, name in options],
                 ) as chooser:
+                    bind_context_help(
+                        chooser,
+                        {
+                            first_child(chooser, wx.ListBox): (
+                                "Use the arrow keys to choose the DAV calendar the new event "
+                                "goes to. Nothing is sent until you review the event and confirm."
+                            ),
+                            **standard_buttons(
+                                chooser,
+                                ok="Use the selected calendar and open the new event's details.",
+                                cancel="Create no DAV event.",
+                            ),
+                        },
+                        "Choose which calendar of this DAV account receives the new event.",
+                        title="Choose DAV Calendar Help",
+                    )
                     if chooser.ShowModal() != wx.ID_OK:
                         return
                     selected = chooser.GetSelection()

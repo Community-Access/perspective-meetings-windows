@@ -172,15 +172,19 @@ class Harness:
         self.cleanups.append(store.close)
         return store
 
-    def capture_modal(self, key: str, run) -> None:
-        """Run a command that builds a dialog inline; check it at ShowModal."""
+    def capture_modal(self, key: str, run, answer=lambda _dialog: wx.ID_CANCEL) -> None:
+        """Run a command that builds a dialog inline; check it at ShowModal.
+
+        ``answer`` returns each dialog's result, so a command that asks twice
+        (choose an account, then its password) reaches its second dialog.
+        """
         seen = []
 
         def show(dialog):
             seen.append(dialog)
             self.checked.append((key, dialog))
             self.problems.extend(gaps(key, dialog))
-            return wx.ID_CANCEL
+            return answer(dialog)
 
         for cls in (wx.Dialog, wx.TextEntryDialog, wx.PasswordEntryDialog,
                     wx.SingleChoiceDialog, wx.MultiChoiceDialog):
@@ -671,6 +675,181 @@ def _update_check(h):
 # key -> factory. A key names the class ("module:Class") or, for a dialog
 # built inline, the function that builds it ("module:Class.method"). A key
 # with a "(variant)" suffix builds the same window in another state.
+
+# ---- 2.2.0: DAV accounts, DAV calendar and contacts, All Contacts
+class _FakeDAVStore:
+    """A DAV account store with ``count`` accounts and no saved passwords."""
+
+    def __init__(self, count):
+        self.accounts = [{"id": f"dav-{index}", "display_name": f"Account {index}",
+                          "username": f"person{index}@example.test", "provider": "fastmail",
+                          "password": "", "has_password": False}
+                         for index in range(count)]
+
+    def list_accounts(self):
+        return [dict(account) for account in self.accounts]
+
+    def get_default(self, _kind):
+        return None
+
+    def get_account(self, account_id):
+        return dict(next(account for account in self.accounts if account["id"] == account_id))
+
+
+def _dav_client():
+    return type("Client", (), {
+        "dav_policy": type("Policy", (), {"validate": staticmethod(lambda url: url)})(),
+        "close": lambda self: None,
+    })()
+
+
+def _calendar_dav_destination(h):
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    dialog = h.keep(CalendarDialog(None, h.store(), data_dir=h.tmp_path))
+    account = {"id": "dav-0", "display_name": "Account 0", "username": "person"}
+    calendars = [type("Calendar", (), {"url": "https://dav.example.test/one/", "name": "One"})()]
+    h.capture_modal("calendar_ui:_CalendarContent._choose_dav_destination",
+                    lambda: dialog._choose_dav_destination(
+                        account, None, (_dav_client(), account, calendars)))
+    return []
+
+
+def _calendar_dav_password(h):
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    dialog = h.keep(CalendarDialog(None, h.store(), data_dir=h.tmp_path))
+    h.capture_modal("calendar_ui:_CalendarContent._prompt_dav_password",
+                    lambda: dialog._prompt_dav_password({"display_name": "Account 0"}))
+    return []
+
+
+def _calendar_dav_account(h):
+    from perspective_meetings import dav_account
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    h.monkeypatch.setattr(dav_account, "DAVAccountStore", lambda _path: _FakeDAVStore(2))
+    dialog = h.keep(CalendarDialog(None, h.store(), data_dir=h.tmp_path))
+    h.capture_modal("calendar_ui:_CalendarContent._start_new_dav", dialog._start_new_dav)
+    return []
+
+
+def _dav_accounts(h):
+    from perspective_meetings.dav_account_ui import DAVAccountDialog
+
+    return [h.keep(DAVAccountDialog(None, h.tmp_path))]
+
+
+def _dav_account_edit(h):
+    from perspective_meetings.dav_account import DAVAccountStore
+    from perspective_meetings.dav_account_ui import DAVAccountEditDialog
+
+    return [h.keep(DAVAccountEditDialog(None, DAVAccountStore(h.tmp_path)))]
+
+
+def _dav_browser(contacts):
+    def factory(h):
+        from perspective_meetings import dav_calendar, dav_calendar_ui, dav_contacts
+
+        def offline(*_args):
+            raise RuntimeError("offline test")
+
+        h.monkeypatch.setattr(dav_contacts if contacts else dav_calendar, "connect", offline)
+        dialog = h.keep(dav_calendar_ui.DAVCalendarDialog(
+            None, {"id": "dav-0", "display_name": "Account 0"}, "secret", contacts=contacts))
+
+        def stop():
+            dialog.timer.Stop()
+            dialog.executor.shutdown(wait=True)
+
+        h.cleanups.insert(0, stop)
+        return [dialog]
+
+    return factory
+
+
+def _open_dav(count):
+    def factory(h):
+        from perspective_meetings import dav_calendar_ui
+
+        h.monkeypatch.setattr(dav_calendar_ui, "DAVAccountStore",
+                              lambda _path: _FakeDAVStore(count))
+        h.capture_modal("dav_calendar_ui:_open_dav",
+                        lambda: dav_calendar_ui.open_dav_calendar(None, h.tmp_path))
+        return []
+
+    return factory
+
+
+def _dav_contact_fields(h):
+    from perspective_meetings import icloud_contacts
+    from perspective_meetings.dav_contact_editor import DAVContactFieldDialog
+
+    contact = icloud_contacts.Contact(
+        "Alex Example", "https://contacts.example.test/book/alex.vcf", '"v1"',
+        (icloud_contacts.ContactField(0, "Display name", "", "Alex Example"),
+         icloud_contacts.ContactField(10, "Email", "Work", "alex@work.example"),
+         icloud_contacts.ContactField(30, "Phone", "Mobile", "+1 555 010 0100")),
+        b"BEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n",
+    )
+    return [h.keep(DAVContactFieldDialog(None, contact))]
+
+
+def _dav_new_contact(h):
+    from perspective_meetings.dav_contact_editor import NewDAVContactDialog
+
+    return [h.keep(NewDAVContactDialog(None))]
+
+
+def _dav_event(h):
+    from perspective_meetings.dav_event_editor import DAVEventEditorDialog
+
+    return [h.keep(DAVEventEditorDialog(None, initial_date=date(2027, 1, 4)))]
+
+
+def _unified_new_contact(h):
+    from perspective_meetings.unified_contacts_ui import NewContactDialog
+
+    return [h.keep(NewContactDialog(None, "Account 0 — Book"))]
+
+
+def _unified_contacts_dialog(h):
+    from perspective_meetings import unified_contacts_ui
+
+    h.monkeypatch.setattr(unified_contacts_ui, "discover_sources", lambda *_a, **_k: [])
+    dialog = h.keep(unified_contacts_ui.UnifiedContactsDialog(None, h.tmp_path))
+
+    def stop():
+        dialog.timer.Stop()
+        dialog.executor.shutdown(wait=True)
+        if dialog.model:
+            dialog.model.close()
+
+    h.cleanups.insert(0, stop)
+    return dialog
+
+
+def _unified_contacts(h):
+    return [_unified_contacts_dialog(h)]
+
+
+def _unified_password(h):
+    """Choose an account (answered OK), then the password prompt."""
+    dialog = _unified_contacts_dialog(h)
+    dialog.future.result(timeout=5)
+    dialog._finish(None)
+    adapter = type("Adapter", (), {"credential_identity": lambda self: ("person",)})()
+    dialog.model = SimpleNamespace(sources=[SimpleNamespace(id="dav:1", name="Account 0",
+                                                            adapter=adapter)],
+                                   close=lambda: None)
+    h.capture_modal("unified_contacts_ui:UnifiedContactsDialog.on_password",
+                    lambda: dialog.on_password(None),
+                    answer=lambda shown: (wx.ID_OK if isinstance(shown, wx.SingleChoiceDialog)
+                                          else wx.ID_CANCEL))
+    assert len(h.checked) == 2, "on_password did not ask for the password"
+    return []
+
+
 WINDOWS = {
     "app:MainFrame": _main_frame,
     "app:MeetingDialog": _meeting_new,
@@ -743,6 +922,21 @@ WINDOWS = {
     "reminder_window:ReminderWindow": _reminder_window,
     "support_ui:SupportDialog": _support,
     "updater_ui:UpdateCheckDialog": _update_check,
+    "calendar_ui:_CalendarContent._choose_dav_destination": _calendar_dav_destination,
+    "calendar_ui:_CalendarContent._prompt_dav_password": _calendar_dav_password,
+    "calendar_ui:_CalendarContent._start_new_dav": _calendar_dav_account,
+    "dav_account_ui:DAVAccountDialog": _dav_accounts,
+    "dav_account_ui:DAVAccountEditDialog": _dav_account_edit,
+    "dav_calendar_ui:DAVCalendarDialog": _dav_browser(False),
+    "dav_calendar_ui:DAVCalendarDialog (contacts)": _dav_browser(True),
+    "dav_calendar_ui:_open_dav": _open_dav(2),
+    "dav_calendar_ui:_open_dav (password)": _open_dav(1),
+    "dav_contact_editor:DAVContactFieldDialog": _dav_contact_fields,
+    "dav_contact_editor:NewDAVContactDialog": _dav_new_contact,
+    "dav_event_editor:DAVEventEditorDialog": _dav_event,
+    "unified_contacts_ui:NewContactDialog": _unified_new_contact,
+    "unified_contacts_ui:UnifiedContactsDialog": _unified_contacts,
+    "unified_contacts_ui:UnifiedContactsDialog.on_password": _unified_password,
 }
 
 # Classes that are never shown on their own, with the reason.

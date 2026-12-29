@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import wx
 
 from . import dav_calendar, dav_contacts
-from .context_help import bind_context_help
+from .context_help import bind_context_help, first_child, standard_buttons
 from .dav_account import DAVAccountError, DAVAccountStore
 
 
@@ -43,7 +43,7 @@ class DAVCalendarDialog(wx.Dialog):
         root.Add(self.choice, 0, wx.ALL | wx.EXPAND, 10)
         self.refresh = wx.Button(self, label=f"&Refresh {self.item}")
         root.Add(self.refresh, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        root.Add(wx.StaticText(self, label="&Contacts:" if contacts else "&Events:"),
+        root.Add(wx.StaticText(self, label="C&ontacts:" if contacts else "E&vents:"),
                  0, wx.LEFT | wx.RIGHT, 10)
         self.events = wx.ListBox(self, size=self.FromDIP((550, 220)))
         root.Add(self.events, 1, wx.ALL | wx.EXPAND, 10)
@@ -88,6 +88,7 @@ class DAVCalendarDialog(wx.Dialog):
                           "This does not change them.",
             self.events: f"Browse the {self.item} returned by the server.",
             self.status: "Read connection and loading status.",
+            self.close_button: "Close this window. Escape does the same.",
             **({
                 self.new_contact: "Create a contact after review and confirmation.",
                 self.load_contact: "Load the selected contact and its version for editing.",
@@ -346,6 +347,20 @@ def _open_dav(parent, data_dir, *, contacts=False):
         with wx.SingleChoiceDialog(parent, "Choose the DAV account to open:", title,
                                    [f"{i + 1}. {account_label(item)}"
                                     for i, item in enumerate(accounts)]) as dialog:
+            bind_context_help(
+                dialog,
+                {
+                    first_child(dialog, wx.ListBox): (
+                        "Use the arrow keys to choose the DAV account to open. The default "
+                        "account, if one is set, is selected first."
+                    ),
+                    **standard_buttons(dialog, ok="Open the selected account.",
+                                       cancel="Open nothing."),
+                },
+                f"Choose which DAV account to open in {title}. Accounts are set up in "
+                "Preferences > Manage DAV account.",
+                title=f"{title} Help",
+            )
             if default:
                 preferred = next((i for i, item in enumerate(accounts)
                                   if item["id"] == default["account_id"]), 0)
@@ -365,6 +380,20 @@ def _open_dav(parent, data_dir, *, contacts=False):
     if not password:
         with wx.PasswordEntryDialog(parent, "Enter the password for the configured DAV account:",
                                     "DAV Password") as dialog:
+            bind_context_help(
+                dialog,
+                {
+                    first_child(dialog, wx.TextCtrl): (
+                        "Type or paste the account's password. Characters are hidden, and it "
+                        "is kept only while this window is open."
+                    ),
+                    **standard_buttons(dialog, ok="Connect to the DAV account.",
+                                       cancel="Open nothing."),
+                },
+                "This account has no saved password. Enter it to connect this time; save it "
+                "in Preferences > Manage DAV account if you want to.",
+                title="DAV Password Help",
+            )
             if dialog.ShowModal() != wx.ID_OK:
                 return
             password = dialog.GetValue()

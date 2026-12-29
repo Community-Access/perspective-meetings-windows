@@ -3,7 +3,7 @@
 import wx
 import wx.lib.scrolledpanel
 
-from .context_help import bind_context_help
+from .context_help import bind_context_help, standard_buttons
 from .dav_account import DAVAccountError, DAVAccountStore
 from .dav_policy import FASTMAIL_CALDAV, FASTMAIL_CARDDAV
 
@@ -36,7 +36,7 @@ class DAVAccountEditDialog(wx.Dialog):
         root.Add(wx.StaticText(self, label="&Username:"), 0, wx.LEFT | wx.RIGHT, 10)
         self.username = wx.TextCtrl(self, value=data.get("username", ""))
         root.Add(self.username, 0, wx.ALL | wx.EXPAND, 10)
-        root.Add(wx.StaticText(self, label="&Password:"), 0, wx.LEFT | wx.RIGHT, 10)
+        root.Add(wx.StaticText(self, label="Pass&word:"), 0, wx.LEFT | wx.RIGHT, 10)
         self.password = wx.TextCtrl(self, style=wx.TE_PASSWORD)
         root.Add(self.password, 0, wx.ALL | wx.EXPAND, 10)
         self.remember = wx.CheckBox(self, label="&Remember password on this PC")
@@ -46,10 +46,10 @@ class DAVAccountEditDialog(wx.Dialog):
                                          "only when the account and servers are unchanged.")
         note.Wrap(self.FromDIP(480))
         root.Add(note, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
-        root.Add(wx.StaticText(self, label="CalDAV server &URL:"), 0, wx.LEFT | wx.RIGHT, 10)
+        root.Add(wx.StaticText(self, label="&CalDAV server URL:"), 0, wx.LEFT | wx.RIGHT, 10)
         self.calendar = wx.TextCtrl(self, value=data.get("calendar_url", FASTMAIL_CALDAV))
         root.Add(self.calendar, 0, wx.ALL | wx.EXPAND, 10)
-        root.Add(wx.StaticText(self, label="CardDAV server U&RL:"), 0, wx.LEFT | wx.RIGHT, 10)
+        root.Add(wx.StaticText(self, label="Car&dDAV server URL:"), 0, wx.LEFT | wx.RIGHT, 10)
         self.contacts = wx.TextCtrl(self, value=data.get("contacts_url", FASTMAIL_CARDDAV))
         root.Add(self.contacts, 0, wx.ALL | wx.EXPAND, 10)
         buttons = wx.StdDialogButtonSizer()
@@ -71,6 +71,8 @@ class DAVAccountEditDialog(wx.Dialog):
             self.remember: "Protect the password using Windows user-bound storage.",
             self.calendar: "Enter the HTTPS CalDAV server URL.",
             self.contacts: "Enter the HTTPS CardDAV server URL.",
+            save: "Check and save the account. Nothing is sent to the server yet.",
+            **standard_buttons(self, cancel="Close without saving changes to the account."),
         }, "Account changes are saved separately from other preferences.", title="DAV Account Help")
         self.name.SetFocus()
 
@@ -126,7 +128,7 @@ class DAVAccountDialog(wx.Dialog):
                                         "not checked against the server here.")
         note.Wrap(self.FromDIP(540))
         root.Add(note, 0, wx.ALL | wx.EXPAND, 10)
-        root.Add(wx.StaticText(panel, label="DAV &accounts:"), 0, wx.LEFT | wx.RIGHT, 10)
+        root.Add(wx.StaticText(panel, label="DAV acc&ounts:"), 0, wx.LEFT | wx.RIGHT, 10)
         self.list = wx.ListBox(panel, size=self.FromDIP((500, 100)))
         root.Add(self.list, 0, wx.ALL | wx.EXPAND, 10)
         actions = wx.BoxSizer(wx.HORIZONTAL)
@@ -186,6 +188,8 @@ class DAVAccountDialog(wx.Dialog):
             self.default_urls["contacts"]: "Enter that account's address book collection URL.",
             self.default_saves["contacts"]: "Save or clear the default contact destination.",
             self.status: "Read account management status.",
+            **standard_buttons(self, close="Close the DAV accounts window. Account changes "
+                                           "are already saved."),
         }, "Default URLs must be on the selected server origin and are not verified here. "
            "Some parts of the app may not use these defaults yet.", title="DAV Accounts Help")
         self._reload()

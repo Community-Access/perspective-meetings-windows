@@ -276,6 +276,16 @@ def test_browser_selects_account_and_uses_matching_credentials(monkeypatch, sele
     chosen = []
 
     class Choice:
+        # bind_context_help gives the stock dialog's list and buttons F1 help.
+        def GetChildren(self):
+            return []
+
+        def FindWindow(self, _id):
+            return None
+
+        def Bind(self, *_args, **_kwargs):
+            pass
+
         def __init__(self, _parent, _message, _title, choices):
             assert len(choices) == 2
             self.preferred = None

@@ -1,6 +1,6 @@
 # Privacy statement for Perspective Meetings for Windows
 
-Effective December 23, 2026. This statement describes Windows versions 2.1.0, 2.1.1 and 2.1.2.
+Effective December 23, 2026. This statement describes Windows versions 2.1.0 to 2.2.0.
 It covers the Windows app only; it is not a privacy statement for the QUILL
 website or the separate Apple app.
 
@@ -43,10 +43,34 @@ If you explicitly choose to send an iCloud calendar invitation and confirm it,
 Apple handles delivery to the invitees. Event details and recipient addresses
 are then shared with those recipients.
 
+## Optional Fastmail and other DAV accounts
+
+Version 2.2.0 can connect to Fastmail and to other calendar and contact
+servers that use the CalDAV and CardDAV standards. Nothing is sent until you
+add an account in Preferences. The app then sends your user name, password and
+the calendar or contact requests you make directly to the server you entered,
+over HTTPS; that provider handles them under its own privacy terms. You can
+optionally save the password using Windows user-bound protection. Account
+names and server addresses are stored on your device. Events and contacts are
+read and changed on the server and are not kept as an offline copy, and DAV
+data is not included in local reminders or combined backups.
+
+## Optional local MCP server
+
+Version 2.2.0 includes Perspective Meetings MCP, an optional program that lets
+an AI client you configure read and change your local meeting library and
+local calendar. It never starts by itself, does not listen on a network port
+and does not connect to the internet. When a client starts it, that client can
+read meeting names, links (which may contain passcodes), folders and local
+event details, and can create, change and delete them without asking you each
+time. The client may send what it reads to its AI provider or keep it in its
+logs, under that client's and provider's privacy terms. It cannot reach your
+contacts, saved passwords or online calendars. Connect only clients you trust.
+
 ## Google and Outlook status
 
-Google Calendar and Outlook connection controls are hidden in Windows version
-2.1.0. This release does not connect to or refresh those calendars. Some
+Google Calendar and Outlook connection controls are hidden in Windows versions
+2.1.0 to 2.2.0. This release does not connect to or refresh those calendars. Some
 account and synchronization data from older builds may remain on the device.
 Previously cached Google and Outlook event data, including meeting links, may
 be unencrypted, and this release does not provide an in-app disconnect control.
@@ -85,7 +109,10 @@ The Windows app has no developer-operated account or calendar synchronization
 service. It keeps the meeting library and local calendar on your device, and
 in a folder you choose if you set up meeting folder sync. When you choose to
 use iCloud, authentication and the requested calendar or contact operations go
-directly between the app and Apple. Google and Outlook access is not available
+directly between the app and Apple; for a DAV account, directly between the app
+and the server you entered. If you connect an AI client to the local MCP
+server, that client receives the meeting and local calendar information it
+asks for. Google and Outlook access is not available
 in the current release.
 
 Backups and exports are created only when you choose those commands. They are

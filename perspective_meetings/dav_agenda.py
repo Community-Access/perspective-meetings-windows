@@ -1,6 +1,6 @@
 """DAV account discovery and safe event normalization for the unified agenda."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from urllib.parse import quote
 
 from .calendar_sources import AgendaItem

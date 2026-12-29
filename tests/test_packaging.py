@@ -44,12 +44,9 @@ def test_signed_build_signs_payload_before_archiving_and_installer(tmp_path, mon
     license_analyses = []
     monkeypatch.setitem(main.__globals__, "require_licenses",
                         lambda _destination, analysis: license_analyses.append(analysis))
-    monkeypatch.setitem(main.__globals__, "add_speech_license_notes", lambda *_args: None)
     monkeypatch.setitem(main.__globals__, "copy_documentation", lambda *_args: None)
     monkeypatch.setitem(main.__globals__, "check_release_contents", lambda *_args: None)
     monkeypatch.setattr(script["importlib"].util, "find_spec", lambda _name: SimpleNamespace())
-    monkeypatch.setattr(script["importlib"].metadata, "distribution",
-                        lambda _name: SimpleNamespace(locate_file=lambda path: tmp_path / path))
     output = tmp_path / "output"
     signer = tmp_path / "signer.py"
     iscc = tmp_path / "ISCC.exe"

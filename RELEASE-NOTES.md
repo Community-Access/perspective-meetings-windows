@@ -14,21 +14,22 @@ new is turned on until you set it up.
   standard calendar and contact servers (CalDAV and CardDAV), in Preferences >
   Manage DAV account. Add as many accounts as you need. Saving a password is
   optional, and a saved one is protected for your Windows user.
-- **DAV calendars and contacts.** Open them from Calendar > Open DAV Calendar
-  and Tools > Open DAV Contacts. Changes are shown for review and sent only
-  when you confirm; if the server copy changed meanwhile, nothing is
-  overwritten.
+- **DAV calendars and contacts.** Calendar > Open DAV Calendar browses one
+  account's calendars; Tools > Open DAV Contacts adds, edits and deletes its
+  contacts. Add and change DAV events from the calendar's All or DAV source.
+  Changes are shown for review and sent only when you confirm; if the server
+  copy changed meanwhile, nothing is overwritten.
 - **All calendars together.** The **All** calendar source shows local events
-  with every calendar you have turned on (iCloud, Google, Outlook and DAV),
-  and the calendar filter narrows it to one provider, account or calendar.
+  with your iCloud and DAV calendars, and the calendar filter narrows it to
+  one provider, account or calendar.
 - **Repeating events in combined views.** Combined and All now show
   supported repeating iCloud and DAV events for the dates you are viewing, as
   read-only occurrences. Before, Combined left repeating iCloud events out.
-- **All Contacts.** Tools > All Contacts lists iCloud, DAV and (when turned
-  on) Google contacts together, with a filter. Contacts are never merged or
-  copied between accounts.
+- **All Contacts.** Tools > All Contacts lists iCloud and DAV contacts
+  together, with a filter. Contacts are never merged or copied between
+  accounts.
 - **A default place for new events.** Event actions can set where new events
-  go: local, iCloud, Google, Outlook or a DAV calendar.
+  go: local, iCloud or a DAV calendar.
 - **An optional helper for AI assistants.** Perspective Meetings MCP, installed
   beside the app, lets an AI assistant you trust read and change your meeting
   library and local calendar. It never starts by itself and does not use the

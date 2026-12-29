@@ -4,7 +4,7 @@ The Windows companion is developed in partnership with Techopolis, whose
 original work and innovation made it possible. See the
 [partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis).
 
-## Windows 2.2.0 (2026-12-29, placeholder: the owner sets the release date)
+## Windows 2.2.0 (2026-12-29)
 
 ### Added
 
@@ -14,21 +14,21 @@ original work and innovation made it possible. See the
   (HTTPS) server addresses. Saving the password is optional, and a saved
   password is protected for your Windows user. These accounts have not yet
   been tested against live Fastmail or other servers.
-- Calendar > Open DAV Calendar and Tools > Open DAV Contacts show one DAV
-  account's calendars or address books. DAV events and contacts can be
-  changed after a review and a confirmation; several contact fields can be
-  changed in one review. If the server copy changed meanwhile, nothing is
-  written and you are asked to refresh first.
-- The calendar's **All** source shows local events together with every
-  enabled provider (iCloud, Google, Outlook and DAV), and a filter narrows it
-  to one provider, account or calendar. The **DAV** source shows DAV
-  calendars alone.
-- Tools > All Contacts shows iCloud, DAV and (when enabled) Google contacts
-  in one list, with a filter for one provider or account. Contacts stay in
-  their own accounts and are never merged or copied between them.
-- Event actions can set a default destination for new events (local, iCloud,
-  Google, Outlook or a DAV calendar); the specific New ... event actions
-  still create an event anywhere else.
+- Calendar > Open DAV Calendar browses one DAV account's calendars (read
+  only), and Tools > Open DAV Contacts adds, edits and deletes its contacts;
+  several contact fields can be changed in one review. DAV events are added
+  and changed from the calendar's All or DAV source. Every change is sent
+  only after a review and a confirmation, and if the server copy changed
+  meanwhile, nothing is written and you are asked to refresh first.
+- The calendar's **All** source shows local events together with your iCloud
+  and DAV calendars, and a filter narrows it to one provider, account or
+  calendar. The **DAV** source shows DAV calendars alone.
+- Tools > All Contacts shows iCloud and DAV contacts in one list, with a
+  filter for one provider or account. Contacts stay in their own accounts and
+  are never merged or copied between them.
+- Event actions can set a default destination for new events (local, iCloud
+  or a DAV calendar); the specific New ... event actions still create an
+  event anywhere else.
 - An optional local MCP server, Perspective Meetings MCP.exe, lets an AI
   client you trust read and change your meeting library and local calendar.
   It never starts by itself and does not use the network. Read "Local MCP

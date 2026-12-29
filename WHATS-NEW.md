@@ -15,27 +15,28 @@ secure server addresses it gives you. Add as many accounts as you like.
 Saving the password is up to you, and a saved one is protected for your
 Windows user.
 
-Open a DAV calendar from the Calendar menu, or DAV contacts from the Tools
-menu. You can change events and contacts there: each change is shown for
-review and sent only when you confirm. If someone changed the same item on
-the server in the meantime, nothing is overwritten; refresh and look again.
+Calendar > **Open DAV Calendar** lets you look through one account's
+calendars, and Tools > **Open DAV Contacts** lets you add, edit and delete
+its contacts. To add or change DAV events, choose the **All** or **DAV**
+calendar source in the calendar. Every change is shown for review and sent
+only when you confirm. If someone changed the same item on the server in the
+meantime, nothing is overwritten; refresh and look again.
 These accounts have not yet been tested with live Fastmail or other servers,
 so please tell us how they work for you.
 
 ### Everything in one calendar
 
 Choose **All** under Calendar source to see your local events together with
-every calendar you have turned on: iCloud, Google, Outlook and DAV. The
-calendar filter narrows the view to one provider, account or calendar.
-Repeating iCloud and DAV events now appear in the Combined and All views for
+your iCloud and DAV calendars. The calendar filter narrows the view to one
+provider, account or calendar. Repeating iCloud and DAV events now appear in the Combined and All views for
 the dates you are looking at; they are read-only there, so change them in
 their own calendar. Event actions can set where new events go by default.
 
 ### Every contact in one list
 
-Tools > **All Contacts** lists your iCloud, DAV and (when turned on) Google
-contacts together, with a filter for one provider or account. Nothing is
-merged or copied: every contact stays in its own account.
+Tools > **All Contacts** lists your iCloud and DAV contacts together, with a
+filter for one provider or account. Nothing is merged or copied: every contact
+stays in its own account.
 
 ### Optional: let a trusted AI assistant help
 

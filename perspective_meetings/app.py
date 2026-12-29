@@ -192,6 +192,21 @@ exports are not encrypted.
 
 WHATS_NEW = """What's New in Perspective Meetings for Windows
 
+New in 2.2.0: more of your calendars and contacts, in one place.
+• Fastmail and other DAV calendar and contact servers: add accounts in
+  Preferences > Manage DAV account. Browse a DAV calendar from the Calendar
+  menu, edit DAV contacts from the Tools menu, and add or change DAV events
+  from the calendar's All or DAV source. Changes are sent only after you
+  confirm. Not yet tested with live servers.
+• The All calendar source shows local events with your iCloud and DAV
+  calendars; a filter narrows it. Combined and All now show repeating iCloud
+  and DAV events, read-only.
+• Tools > All Contacts lists iCloud and DAV contacts together, without
+  merging them.
+• Optional: Perspective Meetings MCP lets an AI assistant you trust read and
+  change your meetings and local calendar. See the user guide first.
+• QuillVille installs and updates the app quietly and reports its progress.
+
 2.1.2: every program file in the download is now signed, so QuillVille can
 install the portable edition; nothing changes in how the app works.
 

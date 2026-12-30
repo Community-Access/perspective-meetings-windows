@@ -11,6 +11,7 @@ from pathlib import Path
 import wx
 
 from . import __version__, features
+from .cloud_ui import CloudSync, SignInDialog, confirm_import
 from .commands import Command
 from .confirmations import confirm
 from .context_help import (
@@ -134,6 +135,12 @@ Use File to create meetings, folders, or a sensitive backup. Edit provides
 editing, moving, copying, deleting, and restoring. View switches between all
 meetings, top-level meetings, and Trash. Deleted meetings are restored to
 the top level. Deleting a folder promotes its contents to its parent.
+
+File > Sign in to My Techopolis opens your separate cloud library for this
+session. Edits sync automatically. Ctrl+R checks now and Ctrl+Shift+R reviews
+competing changes. Copy Local Meetings to Cloud previews additions before
+uploading full links. Sign out to return to your local library. A readable
+cloud copy and pending edits stay on this device.
 
 File also imports and exports Perspective Meetings version 1 JSON files.
 Import keeps meetings already saved, including those in Trash. Exported files
@@ -780,7 +787,7 @@ class PreferencesDialog(wx.Dialog):
         accounts.Add(accounts_note, 0, wx.ALL, 5)
         root.Add(accounts, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self.folder_sync_button = wx.Button(panel, label="Meeting folder sync...")
-        self.folder_sync_button.Enable(parent.database_path is not None)
+        self.folder_sync_button.Enable(parent.database_path is not None and parent.cloud is None)
         root.Add(self.folder_sync_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         sync_note = wx.StaticText(
             panel, label="Meeting sync changes are saved separately; Cancel does not undo them."
@@ -1083,7 +1090,8 @@ class MainFrame(wx.Frame):
     ):
         super().__init__(None, title="Perspective Meetings", size=(850, 580))
         self.SetIcons(icon_bundle())
-        self.library = library
+        self.local_library = self.library = library
+        self.cloud = None
         self.database_path = database_path
         self.folder_sync = FolderSyncIntegration(self)
         self.log_path = Path(log_path) if log_path is not None else None
@@ -1212,10 +1220,10 @@ class MainFrame(wx.Frame):
                                                 "does not open its link.",
                 self.action_buttons["join"]: "Open the selected meeting link with its "
                                              "registered Windows handler. Links may contain passwords.",
-                self.folder_sync.button: "Request a meeting folder sync check. Open Preferences "
-                                         "to configure or resume sync.",
+                self.folder_sync.button: "Sync the active cloud or local library. Open Preferences "
+                                         "to configure local folder sync.",
                 self.folder_sync.read_status_button: (
-                    "Show the current meeting folder sync status in a message. It does not "
+                    "Show the active library sync status in a message. It does not "
                     "start a sync."
                 ),
                 self.folder_sync.review_button: (
@@ -1293,21 +1301,28 @@ class MainFrame(wx.Frame):
         self.register(file, "Export Meetings", "&Export Meetings", self.export_meetings,
                       aliases="share transfer json iphone")
         self.register(file, "Back Up", "&Back Up...", self.backup_combined,
-                      aliases="backup library contacts calendar events")
+                      aliases="backup library contacts calendar events", reason=self.local_only)
         self.register(file, "Back Up iCloud Contacts", "Back Up i&Cloud Contacts...",
                       self.backup_icloud_contacts, aliases="export contacts vcard")
         self.register(file, "Restore Backup", "&Restore Backup", self.restore_backup,
-                      aliases="recover database")
+                      aliases="recover database", reason=self.local_only)
         self.register(file, "Restore Combined Backup", "Restore Combined Back&up...",
-                      self.restore_combined, aliases="recover zip calendar meetings")
+                      self.restore_combined, aliases="recover zip calendar meetings", reason=self.local_only)
         self.register(file, "Preferences", "&Preferences", self.show_preferences, "Ctrl+,",
                       aliases="settings options", reason=self.preferences_reason)
-        self.register(file, "Sync Now", "S&ync Now", self.folder_sync.sync_now, "Ctrl+R",
-                      aliases="meeting folder sync", reason=self.folder_sync.reason)
+        self.register(file, "Sign in to My Techopolis", "&Sign in to My Techopolis...",
+                      self.sign_in, aliases="account cloud login sync", reason=self.sign_in_reason)
+        self.register(file, "Copy Local Meetings to Cloud", "Copy Local &Meetings to Cloud...",
+                      self.copy_local, aliases="import my techopolis", reason=self.cloud_only)
+        self.register(file, "Sign out of My Techopolis", "Sign &out of My Techopolis",
+                      self.sign_out, aliases="account cloud logout", reason=self.cloud_only)
+        self.register(file, "Sync Now", "S&ync Now", lambda: self.folder_sync.active.sync_now(),
+                      "Ctrl+R", aliases="meeting folder cloud sync",
+                      reason=lambda: self.folder_sync.active.reason())
         self.register(file, "Review Sync Conflicts", "Re&view Sync Conflicts...",
-                      self.folder_sync.review_conflicts, "Ctrl+Shift+R",
+                      lambda: self.folder_sync.active.review_conflicts(), "Ctrl+Shift+R",
                       aliases="meeting folder sync conflicts review",
-                      reason=self.folder_sync.review_reason)
+                      reason=lambda: self.folder_sync.active.review_reason())
         file.AppendSeparator()
         self.register(file, "Exit", "E&xit", self.exit_app, "Ctrl+Q", "quit")
         bar.Append(file, "&File")
@@ -1589,7 +1604,8 @@ class MainFrame(wx.Frame):
         self.update_meeting_actions()
         location = self.location.GetStringSelection()
         if self.current_view == "meetings":
-            self.SetTitle(f"{location} - Perspective Meetings")
+            account = " - My Techopolis" if self.cloud else ""
+            self.SetTitle(f"{location}{account} - Perspective Meetings")
         summary = (f"{location}: {len(records)} {'meeting' if len(records) == 1 else 'meetings'}, "
                    f"{len(children)} {'subfolder' if len(children) == 1 else 'subfolders'}")
         self.SetStatusText(summary)
@@ -1624,8 +1640,9 @@ class MainFrame(wx.Frame):
     def refresh_current_view(self) -> None:
         if self.current_view == "meetings":
             self.reload()
-            if not self.folder_sync.reason():
-                self.folder_sync.sync_now()
+            sync = getattr(self, "cloud", None) or self.folder_sync
+            if not sync.reason():
+                sync.sync_now()
         elif self.current_view == "events":
             self.view_panels["events"].on_refresh(None)
         else:
@@ -2042,6 +2059,58 @@ class MainFrame(wx.Frame):
         wx.MessageBox("Meeting library restored.", "Restore complete",
                       wx.OK | wx.ICON_INFORMATION, self)
 
+    def local_only(self):
+        return "Sign out of My Techopolis to use your local library." if self.cloud else ""
+
+    def cloud_only(self):
+        return "" if self.cloud else "Sign in to My Techopolis first."
+
+    def sign_in_reason(self):
+        if self.database_path is None:
+            return "Cloud sync requires persistent storage."
+        return self.meeting_view_reason() or self.local_only()
+
+    def _switch_library(self, cloud):
+        self.cloud = cloud
+        self.library = cloud.library if cloud else self.local_library
+        self.folder_sync._drop_queued()
+        self._meeting_selections.clear()
+        self.records.clear()
+        self.search.ChangeValue("")
+        self.refresh_locations("all")
+        self.refresh()
+        self.folder_sync._update_controls()
+        if self.current_view == "meetings":
+            self.list.SetFocus()
+
+    def sign_in(self):
+        with SignInDialog(self) as dialog:
+            if dialog.ShowModal() != wx.ID_OK:
+                return
+            cloud = CloudSync(self, *dialog.result)
+        self._switch_library(cloud)
+        cloud.start()
+        from . import speech
+        speech.announce("Signed in. My Techopolis cloud library open.",
+                        self.folder_sync.label, delay_ms=200)
+
+    def sign_out(self, *, expired=False):
+        if not self.cloud:
+            return
+        if not expired and self.library.pending and wx.MessageBox(
+            "Pending changes will stay on this PC until you sign in again. "
+            "An upload already sent may finish. Sign out?",
+            "My Techopolis", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self,
+        ) != wx.YES:
+            return
+        self.cloud.close()
+        self._switch_library(None)
+        from . import speech
+        speech.announce("Signed out. Local library open.", self.folder_sync.label, delay_ms=200)
+
+    def copy_local(self):
+        self.cloud.copy_local()
+
     def import_meetings(self) -> None:
         from .transfer import import_archive, prepare_import, preview_import
 
@@ -2053,7 +2122,10 @@ class MainFrame(wx.Frame):
             path = Path(dialog.GetPath())
         archive = prepare_import(path)
         preview = preview_import(self.library, archive)
-        if not confirm(self, "import-meetings",
+        if self.cloud:
+            if not confirm_import(self, preview):
+                return
+        elif not confirm(self, "import-meetings",
             f'Meetings to add: {preview["meetings_added"]}.\n'
             f'Already saved or in Trash: {preview["meetings_skipped"]}.\n'
             f'Folders to add: {preview["folders_added"]}.\n\n'
@@ -2758,6 +2830,10 @@ class MainFrame(wx.Frame):
                 if panel is not None and not panel.can_leave():
                     event.Veto()
                     return
+        if getattr(self, "cloud", None):
+            self.cloud.close()
+            self.library = self.local_library
+            self.cloud = None
         self.folder_sync.close()
         self.close_icloud_session()
         for name in ("events", "contacts"):

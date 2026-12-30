@@ -10,6 +10,7 @@ Outlook or a Microsoft account.
 - [Try your first meeting and folder](#try-your-first-meeting-and-folder) for
   a safe practice exercise.
 - [Back up your data](#back-up-your-data) before replacing important data.
+- [Use My Techopolis](#use-my-techopolis) to sync with the web app.
 - [Use meeting folder sync on Windows](#use-meeting-folder-sync-on-windows) to
   share your meeting library between your PCs through a folder you choose.
 - [iCloud Contacts](#icloud-contacts) to read a contact line by line and edit
@@ -381,6 +382,44 @@ start and end dates and times in UTC, then review and confirm the preview.
 The new iCalendar file includes the complete meeting link and may contain a
 passcode. It is not encrypted and does not itself send invitations. Importing
 the file in another calendar application is not guaranteed.
+
+## Use My Techopolis
+
+This feature is in development. The app starts in your local library. Signing
+in opens a separate library in the same window.
+
+1. In the Meetings view choose **File > Sign in to My Techopolis**. You can also
+   press **Ctrl+Shift+P** and search for "sign in". Use the same verified
+   email and password as on [the web](https://perspectivemeetings.com).
+   Use the website to create an account, verify your email or reset a password.
+   This Windows sign-in option does not support Apple or Google sign-in.
+2. The title includes My Techopolis. **Read Sync Status** gives the account
+   and latest result. Use the usual commands to search, join, create, move,
+   edit or delete meetings and folders. Trash and restores also sync. Calendar
+   events, contacts, reminders and preferences stay outside this library.
+3. To bring local meetings over, make a backup before signing in. Choose
+   **File > Copy Local Meetings to Cloud** and review the counts. Only confirm
+   if you want to upload complete links and any passcodes. The local library
+   stays intact. This copies active meetings and folders once. It skips
+   meetings already present by ID, including those in cloud Trash, and reuses
+   matching folders. **Import Meetings** also asks before adding to the cloud.
+4. The app sends edits automatically and checks for changes every minute.
+   Press **Ctrl+R** to sync now or **F5** to refresh in Meetings. If you lose
+   your connection, your changes stay on this PC and the app retries. Wait
+   for a successful sync before switching devices.
+5. If sync pauses, press **Ctrl+Shift+R**. Compare each pending change with
+   the earlier and online versions. The review includes private links.
+   **Apply my edits** replaces the listed records with your versions and
+   keeps unrelated online changes. **Use cloud copy** discards all pending
+   edits on this PC. Both require confirmation. **Cancel** keeps the draft
+   and pauses uploads. You can export active meetings before deciding.
+   If a folder no longer exists online, move pending meetings out of it or
+   keep a separate copy before choosing the online version.
+6. **File > Sign out of My Techopolis** returns to the local library. The
+   app also signs out on exit. A readable copy and pending changes remain
+   on this PC for the next sign-in with the same account. Sign out to use
+   local backup, restore and folder sync settings. Existing local folder
+   sync continues independently while you use My Techopolis.
 
 ## Use meeting folder sync on Windows
 
@@ -1123,7 +1162,7 @@ available as preferences.
 | Alt+Left in the main window | Go up one folder level |
 | Ctrl+1 | Focus Subfolders |
 | Ctrl+2 | Focus Meetings |
-| Ctrl+R | Request a meeting-folder sync check |
+| Ctrl+R | Sync the active meeting library |
 | Ctrl+Shift+R | Review sync conflicts |
 | Ctrl+Alt+1 | Show Meetings view |
 | Ctrl+Alt+2 | Show Events view |

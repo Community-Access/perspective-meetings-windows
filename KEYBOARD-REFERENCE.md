@@ -17,7 +17,7 @@ This is the quick list for Perspective Meetings for Windows 2.1.2. The
 | Alt+Left in the main window | Go up one folder level |
 | Ctrl+1 | Focus Subfolders |
 | Ctrl+2 | Focus Meetings |
-| Ctrl+R | Request a meeting-folder sync check |
+| Ctrl+R | Sync the active meeting library |
 | Ctrl+Shift+R | Review sync conflicts |
 | Ctrl+Alt+1 | Show Meetings view |
 | Ctrl+Alt+2 | Show Events view |

@@ -63,8 +63,8 @@ before opening.
 
 ## Run the application
 
-Choose the [Windows installer](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.2.0/Perspective-Meetings-2.2.0-setup.exe)
-or the [portable ZIP](https://github.com/Community-Access/perspective-meetings-windows/releases/download/v2.2.0/Perspective-Meetings-2.2.0-portable.zip).
+Choose the Windows installer or the portable ZIP on the
+[latest release page](https://github.com/Community-Access/perspective-meetings-windows/releases/latest).
 The installer, the program it installs and every program file in the portable
 ZIP are digitally signed.
 

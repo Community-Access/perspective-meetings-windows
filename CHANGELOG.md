@@ -4,7 +4,7 @@ The Windows companion is developed in partnership with Techopolis, whose
 original work and innovation made it possible. See the
 [partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis).
 
-## Windows 2.2.0 (2026-12-29)
+## Windows 2.2.0 (not yet released)
 
 ### Added
 

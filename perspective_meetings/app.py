@@ -210,8 +210,9 @@ New in 2.2.0: more of your calendars and contacts, in one place.
   and DAV events, read-only.
 • Tools > All Contacts lists iCloud and DAV contacts together, without
   merging them.
-• Optional: Perspective Meetings MCP lets an AI assistant you trust read and
-  change your meetings and local calendar. See the user guide first.
+• Optional: Perspective Meetings MCP lets an AI assistant you trust read your
+  meetings and local calendar. Changes and links are off until you allow them.
+  See the user guide first.
 • QuillVille installs and updates the app quietly and reports its progress.
 
 2.1.2: every program file in the download is now signed, so QuillVille can

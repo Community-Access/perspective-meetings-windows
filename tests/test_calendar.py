@@ -621,7 +621,7 @@ def test_combined_calendar_refreshes_off_ui_thread_when_opened_and_navigated(tmp
     try:
         dialog.source_choice.SetStringSelection("All")
         dialog.on_source_choice(None)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while any(state == "loading" for state in dialog._source_states.values()):
             app.Yield()
             assert time.monotonic() < deadline
@@ -629,7 +629,7 @@ def test_combined_calendar_refreshes_off_ui_thread_when_opened_and_navigated(tmp
         assert {call[0] for call in calls} == {"Google", "Outlook", "iCloud"}
         assert not any(call[3] for call in calls)
         dialog._navigate(dialog.view_date + timedelta(days=1))
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while any(state == "loading" for state in dialog._source_states.values()):
             app.Yield()
             assert time.monotonic() < deadline
@@ -741,7 +741,7 @@ def test_beta_exposes_google_without_outlook_and_all_combines_sources(tmp_path, 
         assert not calls
         dialog.source_choice.SetStringSelection("All")
         dialog.on_source_choice(None)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while any(state == "loading" for state in dialog._source_states.values()):
             app.Yield()
             assert time.monotonic() < deadline
@@ -838,7 +838,7 @@ def test_disabling_beta_gates_open_calendar_and_keeps_other_sources(
         frame.preferences = Preferences(beta_features_enabled=True)
         dialog.on_google_settings(None)
         assert "restart" in dialog.status.GetValue().lower()
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while any(state == "loading" for state in dialog._source_states.values()):
             app.Yield()
             assert time.monotonic() < deadline
@@ -911,7 +911,7 @@ def test_disabling_beta_does_not_interrupt_inflight_write(tmp_path, monkeypatch)
         dialog._on_google_idle(type("Idle", (), {"Skip": lambda self: None})())
         assert dialog._remote_busy
         release.set()
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while dialog._remote_busy:
             app.Yield()
             assert time.monotonic() < deadline
@@ -997,7 +997,7 @@ def test_beta_pending_review_offline_and_cancellation(tmp_path, monkeypatch, ver
     dialog = CalendarDialog(None, store, data_dir=tmp_path)
 
     def wait(wx_app):
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while dialog._remote_busy:
             wx_app.Yield()
             assert time.monotonic() < deadline

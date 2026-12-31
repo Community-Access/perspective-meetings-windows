@@ -30,11 +30,12 @@ original work and innovation made it possible. See the
   or a DAV calendar); the specific New ... event actions still create an
   event anywhere else.
 - An optional local MCP server, Perspective Meetings MCP.exe, lets an AI
-  client you trust read and change your meeting library and local calendar.
-  It never starts by itself and does not use the network. Read "Local MCP
-  server" in the user guide first: a connected client can change or delete
-  data without asking each time, and what it reads (including meeting links)
-  may reach that client's AI provider.
+  client you trust read your meeting library and local calendar. It never
+  starts by itself and does not use the network. By default it cannot change
+  anything and hides meeting links, because they can contain passcodes; two
+  options in the client's configuration allow changes and show links. What a
+  client reads may reach its AI provider. Read "Local MCP server" in the user
+  guide first.
 - Installing and updating from QuillVille is quiet and keeps you informed:
   the installer now tells QuillVille what it is doing and how far it has got,
   so QuillVille can say "Installing Perspective Meetings: 60 percent" instead

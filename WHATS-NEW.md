@@ -41,11 +41,11 @@ stays in its own account.
 ### Optional: let a trusted AI assistant help
 
 Perspective Meetings MCP is an optional helper, installed beside the app, that
-lets an AI assistant you trust read and change your meeting library and local
-calendar. It never starts by itself and does not use the network, but a
-connected assistant can change or delete things without asking each time,
-and what it reads, including meeting links, may be sent to that assistant's
-provider. Read "Local MCP server" in the user guide before you connect one.
+lets an AI assistant you trust read your meeting library and local calendar. It
+never starts by itself and does not use the network. It cannot change anything,
+and hides meeting links because they can contain passcodes, unless you allow
+each one. What it reads may be sent to that assistant's provider. Read "Local
+MCP server" in the user guide before you connect one.
 
 ### Quiet installs from QuillVille
 

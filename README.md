@@ -34,6 +34,20 @@ encrypted.
 The [synthetic transfer export](examples/iphone-test-export.json) shows the format
 and contains no real meeting links or passcodes.
 
+## My Techopolis cloud library (in development)
+
+Choose **File > Sign in to My Techopolis** to open the same meetings, folders
+and Trash as [Perspective Meetings on the web](https://perspectivemeetings.com).
+Use a verified email and password. Changes sync automatically during this session.
+The local library and Windows folder sync remain separate. **Copy Local Meetings
+to Cloud** previews additions before you upload private links. **Sign out of
+My Techopolis** returns to local meetings. A readable copy stays on this PC.
+
+See [cloud sync and conflict review](USER-GUIDE.md#use-my-techopolis) and the
+[privacy notes](PRIVACY.md#optional-my-techopolis-cloud-library-in-development).
+This client uses the [Meetings v1 API](https://github.com/Techopolis/perspective-meetings-web/blob/main/docs/sync.md).
+No additional Python packages or developer credentials are required.
+
 ## Run from source
 
 On Windows, install Python 3.10 or later, then open a PowerShell terminal in

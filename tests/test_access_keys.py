@@ -40,6 +40,8 @@ WINDOWS = [
     ("calendar_event_editor.py", "EventEditorDialog"),
     ("calendar_search_ui.py", "CalendarSearchDialog"),
     ("calendar_recurrence_ui.py", "RecurringEventsDialog"),
+    ("cloud_ui.py", "SignInDialog"),
+    ("cloud_ui.py", "CloudReviewDialog"),
     ("combined_backup_ui.py", "BackupOptionsDialog"),
     ("combined_backup_ui.py", "RestoreOptionsDialog"),
     ("combined_backup_ui.py", "BackupProgressDialog"),

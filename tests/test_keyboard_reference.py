@@ -35,7 +35,7 @@ EVERYWHERE = {
     "Go up one folder level": "Go Up One Level",
     "Focus Subfolders": "Focus Subfolders",
     "Focus Meetings": "Focus Meetings",
-    "Request a meeting-folder sync check": "Sync Now",
+    "Sync the active meeting library": "Sync Now",
     "Review sync conflicts": "Review Sync Conflicts",
     "Show Meetings view": "Meetings View",
     "Show Events view": {"Ctrl+Alt+2": "Events View", "Ctrl+Shift+C": "Open Calendar"},

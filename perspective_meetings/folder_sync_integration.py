@@ -88,21 +88,26 @@ class FolderSyncIntegration:
                 frame.library, frame.database_path, config_path, self._worker_result
             )
 
+    @property
+    def active(self):
+        """The two libraries share controls but never share a worker or a database."""
+        return getattr(self.frame, "cloud", None) or self
+
     def add_controls(self, panel, root):
         self.label = wx.StaticText(panel, label=self.status)
         root.Add(self.label, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
         self.button = wx.Button(panel, label="S&ync Now")
-        self.button.Bind(wx.EVT_BUTTON, lambda _event: self.frame.run_handler(self.sync_now))
+        self.button.Bind(wx.EVT_BUTTON, lambda _event: self.frame.run_handler(self.active.sync_now))
         read_status = wx.Button(panel, label="Read Sync Status")
         read_status.Bind(
             wx.EVT_BUTTON,
-            lambda _event: wx.MessageBox(self.status, "Meeting Sync Status", wx.OK, self.frame),
+            lambda _event: wx.MessageBox(self.active.status, "Meeting Sync Status", wx.OK, self.frame),
         )
         self.read_status_button = read_status
         # Alt+V opens the View menu in the main window, so the access key is W.
         self.review_button = wx.Button(panel, label="Revie&w Sync Conflicts…")
         self.review_button.Bind(
-            wx.EVT_BUTTON, lambda _event: self.frame.run_handler(self.review_conflicts)
+            wx.EVT_BUTTON, lambda _event: self.frame.run_handler(self.active.review_conflicts)
         )
         buttons = wx.BoxSizer(wx.HORIZONTAL)
         buttons.Add(self.button, 0, wx.RIGHT, 8)
@@ -160,12 +165,15 @@ class FolderSyncIntegration:
 
     def _update_controls(self):
         if self.label is not None:
-            self.label.SetLabelText(self.status)
+            self.label.SetLabelText(self.active.status)
             self.label.GetParent().Layout()
         if self.button is not None:
-            self.button.Enable(not self.reason())
+            enable = not self.active.reason()
+            if not enable and self.button.HasFocus() and self.read_status_button:
+                self.read_status_button.SetFocus()
+            self.button.Enable(enable)
         if self.review_button is not None:
-            enable = not self.review_reason()
+            enable = not self.active.review_reason()
             if not enable and self.review_button.HasFocus():
                 # Never leave focus on a control that is about to be disabled.
                 target = self.read_status_button or self.button
@@ -308,7 +316,7 @@ class FolderSyncIntegration:
 
     def open_review(self):
         """Read the review groups off the UI thread, then show the review dialog."""
-        if self._review_open or self.runtime is None or self._closed:
+        if self.active is not self or self._review_open or self.runtime is None or self._closed:
             return
         self._review_open = True
         # The review button stays enabled; focus goes back here after the review.
@@ -327,7 +335,7 @@ class FolderSyncIntegration:
         threading.Thread(target=work, daemon=True, name="meeting-sync-review").start()
 
     def _show_review(self, groups, error, focus=None):
-        if self._closed or not self.frame or self.frame.IsBeingDeleted():
+        if self._closed or not self.frame or self.frame.IsBeingDeleted() or self.active is not self:
             self._review_open = False
             return
         closing = ""
@@ -400,7 +408,7 @@ class FolderSyncIntegration:
 
             self._set_status("Meeting sync could not check the folder: " + redact(str(error)))
             return
-        if result["applied"]:
+        if result["applied"] and self.active is self:
             self.frame.refresh_locations()
             self.frame.refresh()
         previous = self.review_count
@@ -413,7 +421,8 @@ class FolderSyncIntegration:
             f'{result["missing_dependencies"]} missing dependencies. '
             "The provider and other devices cannot be confirmed by this local check."
         )
-        self._review_found(self.review_count, previous, user)
+        if self.active is self:
+            self._review_found(self.review_count, previous, user)
 
     def close(self):
         self._closed = True

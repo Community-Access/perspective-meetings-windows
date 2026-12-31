@@ -90,6 +90,34 @@ If a future Windows release enables Google or Outlook access, it should explain
 the requested permissions and data handling before you connect. This statement
 must be reviewed and updated before those features are made available.
 
+## Optional My Techopolis cloud library (in development)
+
+This section describes the upcoming sign-in option. When you choose **Sign in**,
+the app gets the public Firebase configuration from perspectivemeetings.com
+and sends your email and password directly to Google Firebase Authentication
+for My Techopolis. It keeps sign-in tokens in memory for this session and
+does not save your password. It sends an ID token to the Meetings service
+over HTTPS to verify your account and sync your cloud library.
+
+The service receives a random device identifier, change identifiers, folder
+names and relationships, meeting names, full links including passcodes and
+Trash state. The service encrypts the library on its servers and can decrypt
+it to handle your requests. Trash is retained until you restore it. Sign-out
+stops future sync and leaves the server copy intact. A request already sent
+may still complete. No local meetings are uploaded just by signing in.
+Copying or importing meetings into the cloud requires confirmation.
+
+While you are signed in, the my-techopolis subfolder of the app data folder
+holds a separate, unencrypted SQLite copy of that account's library. This
+includes portable installations. Anyone with access to these files can read the
+links. The app deletes the copy when you sign out or close it. The copy stays
+in two cases: when changes are still waiting to be sent, until you sign in
+again and they are sent, and when the app or computer stops unexpectedly, until
+your next sign-out. Deleting is an ordinary file deletion, so recovery tools and
+backups made meanwhile may still hold it. A random device identifier also stays
+in the folder. You can delete the folder yourself after closing the app; that
+also discards unsent changes, and does not erase online data.
+
 ## Meeting folder sync
 
 Meeting folder sync is optional and off until you set it up. When you connect
@@ -114,9 +142,9 @@ list's sequence number on your device, so it can refuse an out-of-date list.
 
 ## When information is shared
 
-The Windows app has no developer-operated account or calendar synchronization
-service. It keeps the meeting library and local calendar on your device, and
-in a folder you choose if you set up meeting folder sync. When you choose to
+The local calendar and local meeting library stay on your device. Optional
+folder sync shares the local library through a folder you choose. The
+My Techopolis option above syncs a separate cloud library. When you choose to
 use iCloud, authentication and the requested calendar or contact operations go
 directly between the app and Apple; for a DAV account, directly between the app
 and the server you entered. If you connect an AI client to the local MCP

@@ -342,6 +342,18 @@ def _icloud_password(h):
     return []
 
 
+def _cloud_sign_in(h):
+    from perspective_meetings.cloud_ui import SignInDialog
+
+    return [h.keep(SignInDialog(None))]
+
+
+def _cloud_review(h):
+    from perspective_meetings.cloud_ui import CloudReviewDialog
+
+    return [h.keep(CloudReviewDialog(None, "Synthetic change"))]
+
+
 def _backup_options(h):
     from perspective_meetings.combined_backup_ui import BackupOptionsDialog
 
@@ -872,6 +884,8 @@ WINDOWS = {
     "calendar_ui:EventDetailsDialog": _event_details,
     "calendar_ui:CalendarColumnsDialog": _calendar_columns,
     "calendar_ui:_CalendarContent._prompt_icloud_password": _icloud_password,
+    "cloud_ui:SignInDialog": _cloud_sign_in,
+    "cloud_ui:CloudReviewDialog": _cloud_review,
     "combined_backup_ui:BackupOptionsDialog": _backup_options,
     "combined_backup_ui:RestoreOptionsDialog": _restore_options,
     "combined_backup_ui:BackupProgressDialog": _backup_progress,

@@ -103,7 +103,8 @@ def test_sort_every_column_both_directions(column):
 
 def test_preferences_roundtrip_and_reject_invalid(tmp_path):
     prefs = {"order": ["title", "source", "start", "end", "recurrence"],
-             "visible": ["title", "start"], "sort": "title", "descending": True}
+             "visible": ["title", "start"], "sort": "title", "descending": True,
+             "default_destination": "iCloud"}
     assert write_preferences(tmp_path, prefs)
     assert read_preferences(tmp_path)[0] == prefs
     data = json.loads((tmp_path / "calendar-view.json").read_text())
@@ -123,10 +124,74 @@ def test_preferences_reject_hidden_sort_and_unknown_keys():
     prefs["visible"].remove("start")
     with pytest.raises(ValueError):
         validate(prefs)
+
+
+@pytest.mark.parametrize("destination", ["Local", "iCloud", "Google", "Outlook", "DAV"])
+def test_default_event_destination_is_validated_and_legacy_settings_migrate(destination):
+    from perspective_meetings.calendar_view import CREATION_DESTINATIONS
+
+    prefs = defaults()
+    prefs["default_destination"] = destination
+    assert validate(prefs)["default_destination"] == destination
+    assert set(CREATION_DESTINATIONS) == {"Local", "iCloud", "Google", "Outlook", "DAV"}
+    legacy = {key: value for key, value in prefs.items() if key != "default_destination"}
+    assert validate(legacy)["default_destination"] == "Local"
+    prefs["default_destination"] = "Unknown"
+    with pytest.raises(ValueError):
+        validate(prefs)
     prefs = defaults()
     prefs["password"] = "not accepted"
     with pytest.raises(ValueError):
         validate(prefs)
+
+
+def test_specific_default_destination_roundtrips_and_rejects_bad_identity(tmp_path):
+    prefs = defaults()
+    prefs["default_destination"] = {
+        "provider": "DAV", "account_id": "account-1",
+        "calendar_id": "https://dav.example.test/calendar/",
+    }
+    assert write_preferences(tmp_path, prefs)
+    assert read_preferences(tmp_path)[0] == prefs
+    for bad in (
+        {"provider": "DAV", "account_id": "", "calendar_id": "calendar"},
+        {"provider": "Outlook", "account_id": "account", "calendar_id": "other"},
+        {"provider": "DAV", "account_id": "account", "calendar_id": "calendar",
+         "password": "no"},
+    ):
+        prefs["default_destination"] = bad
+        with pytest.raises(ValueError):
+            validate(prefs)
+
+
+def test_specific_dav_default_missing_collection_never_substitutes(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings.calendar_store import CalendarStore
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    closed = []
+    client = type("Client", (), {
+        "dav_policy": type("Policy", (), {"validate": staticmethod(lambda url: url)})(),
+        "close": lambda self: closed.append(True),
+    })()
+    account = {"id": "account", "display_name": "Work"}
+    calendar = type("Calendar", (), {"url": "https://dav.test/other/", "name": "Other"})()
+    try:
+        monkeypatch.setattr(wx, "SingleChoiceDialog",
+                            lambda *_args, **_kw: pytest.fail("must not choose a fallback"))
+        monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kw: wx.OK)
+        default = {"account_id": "account", "url": "https://dav.test/missing/"}
+        dialog._choose_dav_destination(account, default, (client, account, [calendar]), strict=True)
+        assert closed == [True]
+        assert "unavailable" in dialog.status.GetValue()
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
 
 
 def test_column_dialog_reorders_checked_and_hidden_columns(tmp_path):
@@ -434,6 +499,277 @@ def test_event_context_capabilities_respect_source_and_known_state():
     assert capabilities(remote("Outlook", {**outlook, "isOrganizer": False})) == (False, True)
     assert capabilities(remote("Outlook", {**outlook, "isCancelled": True})) == (False, False)
     assert capabilities(remote("Unknown", google)) == (False, False)
+    dav = {"meeting_link": "https://example.com/meeting", "read_only": True}
+    assert capabilities(remote("DAV", dav)) == (False, True)
+
+
+def test_dav_account_calendar_filter_requires_safe_review_before_mutation(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings.calendar_sources import AgendaItem
+    from perspective_meetings.calendar_store import CalendarStore
+    from perspective_meetings.calendar_ui import CalendarDialog, _event_context_capabilities
+    from perspective_meetings import dav_account
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    day = date.today()
+    first = AgendaItem(
+        "DAV", "same-event", "Account one", day, day + timedelta(days=1),
+        {"read_only": True, "account_id": "account-one",
+         "calendar_url": "https://dav.example.test/one/",
+         "event_url": "https://dav.example.test/one/event.ics"},
+        account_id="account-one", account_name="Work",
+        calendar_id="https://dav.example.test/one/", calendar_name="Team",
+    )
+    second = AgendaItem(
+        "DAV", "same-event", "Account two", day, day + timedelta(days=1),
+        {"read_only": True, "account_id": "account-two",
+         "calendar_url": "https://dav.example.test/two/",
+         "event_url": "https://dav.example.test/two/event.ics"},
+        account_id="account-two", account_name="Personal",
+        calendar_id="https://dav.example.test/two/", calendar_name="Team",
+    )
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    try:
+        dialog._remote_items["DAV"] = [first, second]
+        dialog._dav_calendars = [
+            ("account-one", first.calendar_id, "Work", "Team"),
+            ("account-two", second.calendar_id, "Personal", "Team"),
+        ]
+        dialog.source_choice.SetStringSelection("DAV")
+        dialog._rebuild_calendar_filters()
+        dialog._render_agenda()
+        assert dialog.icloud_calendar_choice.GetItems() == [
+            "All DAV calendars", "DAV — Personal — all calendars",
+            "DAV — Work — all calendars", "Personal — Team", "Work — Team",
+        ]
+        dialog.icloud_calendar_choice.SetStringSelection("Work — Team")
+        dialog.on_icloud_calendar_choice(None)
+        assert [event["_agenda_item"] for event in dialog.events] == [first]
+        assert _event_context_capabilities(
+            dialog.events[0], data_dir=tmp_path, busy=False) == (False, False)
+        dialog.agenda.SetSelection(0)
+        action_rows = {
+            label.split("\t")[0]: (enabled, visible)
+            for _group, label, _handler, enabled, visible in dialog._event_actions()
+        }
+        assert action_rows["Edit event..."] == (False, True)
+        assert action_rows["Delete event..."] == (False, True)
+        assert action_rows["Review DAV event for editing..."] == (True, True)
+        assert action_rows["Review DAV event for deletion..."] == (True, True)
+        accounts = [{"id": "account-one", "display_name": "Work",
+                     "username": "person", "has_password": True}]
+
+        class Store:
+            def __init__(self, _data_dir):
+                pass
+
+            def list_accounts(self):
+                return accounts
+
+        monkeypatch.setattr(dav_account, "DAVAccountStore", Store)
+        submitted = []
+        monkeypatch.setattr(
+            dialog, "_submit_remote",
+            lambda source, operation, done: submitted.append((source, operation, done)),
+        )
+        dialog._prepare_remote(first, delete=False)
+        assert submitted[0][0] == "DAV"
+        assert "read-only" not in dialog.status.GetValue()
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
+def test_dav_selection_and_filter_survive_other_provider_and_refresh(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings.calendar_store import CalendarStore
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    day = date.today()
+    first = AgendaItem(
+        "DAV", "event", "First", day, day + timedelta(days=1), {},
+        account_id="one", calendar_id="https://dav.example.test/one/", calendar_name="One",
+    )
+    second = AgendaItem(
+        "DAV", "event", "Second", day, day + timedelta(days=1), {},
+        account_id="two", calendar_id="https://dav.example.test/two/", calendar_name="Two",
+    )
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    try:
+        dialog.source_choice.SetStringSelection("All")
+        dialog._remote_items["DAV"] = [first, second]
+        dialog._dav_calendars = [
+            ("one", first.calendar_id, "First account", "One"),
+            ("two", second.calendar_id, "Second account", "Two"),
+        ]
+        dialog._rebuild_calendar_filters()
+        dialog._render_agenda()
+        dialog.agenda.SetSelection(1)
+        assert dialog.events[dialog.agenda.GetSelection()]["_agenda_item"] == second
+        dialog._render_agenda()
+        assert dialog.events[dialog.agenda.GetSelection()]["_agenda_item"] == second
+        dialog._calendar_filter = second.calendar_key
+        dialog._rebuild_calendar_filters()
+        dialog._render_agenda()
+        assert dialog._set_icloud_calendars([("https://icloud.example.test/home/", "Home")]) is False
+        assert dialog._calendar_filter == second.calendar_key
+        dialog._remote_items["DAV"] = []
+        dialog._dav_calendars = []
+        dialog._rebuild_calendar_filters()
+        dialog._render_agenda()
+        assert dialog._calendar_filter == second.calendar_key
+        assert dialog.events == []
+        assert "unavailable" in dialog.icloud_calendar_choice.GetStringSelection()
+        dialog._remote_items["DAV"] = [first, second]
+        dialog._dav_calendars = [
+            ("one", first.calendar_id, "First account", "One"),
+            ("two", second.calendar_id, "Second account", "Two"),
+        ]
+        dialog._rebuild_calendar_filters()
+        dialog._render_agenda()
+        assert [event["_agenda_item"] for event in dialog.events] == [second]
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
+def test_dav_account_filter_selects_all_of_one_accounts_calendars(tmp_path):
+    import wx
+
+    from perspective_meetings.calendar_store import CalendarStore
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    day = date.today()
+    entries = [
+        AgendaItem("DAV", "one", "One", day, day + timedelta(days=1), {},
+                   account_id="a", account_name="Work", calendar_id="cal-1", calendar_name="One"),
+        AgendaItem("DAV", "two", "Two", day, day + timedelta(days=1), {},
+                   account_id="a", account_name="Work", calendar_id="cal-2", calendar_name="Two"),
+        AgendaItem("DAV", "three", "Three", day, day + timedelta(days=1), {},
+                   account_id="b", account_name="Home", calendar_id="cal-3", calendar_name="Three"),
+    ]
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    try:
+        dialog.source_choice.SetStringSelection("DAV")
+        dialog._remote_items["DAV"] = entries
+        dialog._dav_calendars = [
+            ("a", "cal-1", "Work", "One"), ("a", "cal-2", "Work", "Two"),
+            ("b", "cal-3", "Home", "Three"),
+        ]
+        dialog._rebuild_calendar_filters()
+        dialog.icloud_calendar_choice.SetStringSelection("DAV — Work — all calendars")
+        dialog.on_icloud_calendar_choice(None)
+        assert {event["_agenda_item"].event_id for event in dialog.events} == {"one", "two"}
+        dialog.icloud_calendar_choice.SetStringSelection("Work — One")
+        dialog.on_icloud_calendar_choice(None)
+        assert [event["_agenda_item"].event_id for event in dialog.events] == ["one"]
+        dialog.on_set_selected_destination(None)
+        assert dialog.view_preferences["default_destination"] == {
+            "provider": "DAV", "account_id": "a", "calendar_id": "cal-1",
+        }
+        assert read_preferences(tmp_path)[0] == dialog.view_preferences
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
+@pytest.mark.parametrize("source,account,calendar", [
+    ("Google", "different-account", "original-calendar"),
+    ("Google", "original-account", "different-calendar"),
+    ("Outlook", "different-account", "original-calendar"),
+])
+def test_remote_edit_refuses_changed_account_before_loading_event(
+        tmp_path, monkeypatch, source, account, calendar):
+    import wx
+
+    from perspective_meetings import google_agenda, outlook
+    from perspective_meetings.calendar_store import CalendarStore
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    item = AgendaItem(
+        source, "event", "Event", date.today(), date.today() + timedelta(days=1), {},
+        account_id="original-account", calendar_id="original-calendar",
+    )
+
+    class GoogleClient:
+        account_subject = account
+        calendar_id = calendar
+        write_access = True
+
+        def get_event(self, _event_id):
+            pytest.fail("A changed account must not load the event")
+
+    class OutlookClient:
+        def __init__(self, _data_dir):
+            self.account = {"home_account_id": account}
+
+        def restore(self):
+            return self.account
+
+        def authorize_write(self):
+            pytest.fail("A changed account must not request write access")
+
+    try:
+        monkeypatch.setattr(google_agenda.GoogleAgenda, "restore", lambda _path: GoogleClient())
+        monkeypatch.setattr(outlook, "OutlookClient", OutlookClient)
+        monkeypatch.setattr(dialog, "_require_google", lambda: True)
+        monkeypatch.setattr(wx, "MessageBox", lambda *_args, **_kwargs: wx.YES)
+
+        def submit(_source, operation, _done):
+            with pytest.raises(ValueError, match="account"):
+                operation()
+
+        monkeypatch.setattr(dialog, "_submit_remote", submit)
+        dialog._prepare_remote(item, delete=False)
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
+
+
+def test_default_event_destination_never_falls_back_silently(tmp_path, monkeypatch):
+    import wx
+
+    from perspective_meetings.calendar_store import CalendarStore
+    from perspective_meetings.calendar_ui import CalendarDialog
+
+    app = wx.App.Get() or wx.App(False)
+    store = CalendarStore(tmp_path / "calendar.sqlite3")
+    dialog = CalendarDialog(None, store, data_dir=tmp_path)
+    calls = []
+    monkeypatch.setattr(dialog, "_open_editor", lambda **_kwargs: calls.append("Local"))
+    monkeypatch.setattr(dialog, "on_new_icloud", lambda _event: calls.append("iCloud"))
+    try:
+        dialog.on_new(None)
+        dialog.view_preferences["default_destination"] = "iCloud"
+        dialog.on_new(None)
+        assert calls == ["Local", "iCloud"]
+        dialog.view_preferences["default_destination"] = "DAV"
+        dialog.on_new(None)
+        assert calls == ["Local", "iCloud"]
+        assert "Configure a DAV account" in dialog.status.GetValue()
+        dialog._set_default_destination("Google")
+        assert dialog.view_preferences["default_destination"] == "Google"
+        assert json.loads((tmp_path / "calendar-view.json").read_text())[
+            "default_destination"
+        ] == "Google"
+    finally:
+        dialog.Destroy()
+        store.close()
+        del app
 
 
 def _menu_rows(menu):

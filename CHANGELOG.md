@@ -4,6 +4,52 @@ The Windows companion is developed in partnership with Techopolis, whose
 original work and innovation made it possible. See the
 [partnership and Techopolis attribution](USER-GUIDE.md#partnership-and-techopolis).
 
+## Windows 2.2.0 (not yet released)
+
+### Added
+
+- Fastmail and other calendar and contact servers (CalDAV and CardDAV): add
+  as many accounts as you need in Preferences > Manage DAV account. Fastmail
+  fills in its server addresses; for another provider, enter its secure
+  (HTTPS) server addresses. Saving the password is optional, and a saved
+  password is protected for your Windows user. These accounts have not yet
+  been tested against live Fastmail or other servers.
+- Calendar > Open DAV Calendar browses one DAV account's calendars (read
+  only), and Tools > Open DAV Contacts adds, edits and deletes its contacts;
+  several contact fields can be changed in one review. DAV events are added
+  and changed from the calendar's All or DAV source. Every change is sent
+  only after a review and a confirmation, and if the server copy changed
+  meanwhile, nothing is written and you are asked to refresh first.
+- The calendar's **All** source shows local events together with your iCloud
+  and DAV calendars, and a filter narrows it to one provider, account or
+  calendar. The **DAV** source shows DAV calendars alone.
+- Tools > All Contacts shows iCloud and DAV contacts in one list, with a
+  filter for one provider or account. Contacts stay in their own accounts and
+  are never merged or copied between them.
+- Event actions can set a default destination for new events (local, iCloud
+  or a DAV calendar); the specific New ... event actions still create an
+  event anywhere else.
+- An optional local MCP server, Perspective Meetings MCP.exe, lets an AI
+  client you trust read your meeting library and local calendar. It never
+  starts by itself and does not use the network. By default it cannot change
+  anything and hides meeting links, because they can contain passcodes; two
+  options in the client's configuration allow changes and show links. What a
+  client reads may reach its AI provider. Read "Local MCP server" in the user
+  guide first.
+- Installing and updating from QuillVille is quiet and keeps you informed:
+  the installer now tells QuillVille what it is doing and how far it has got,
+  so QuillVille can say "Installing Perspective Meetings: 60 percent" instead
+  of a setup window nobody can find. QuillVille can also stop it safely before
+  anything has been changed. A first install from QuillVille adds the desktop
+  shortcut. Running the installer yourself shows the same wizard as before.
+
+### Changed
+
+- The Combined and All calendar views now show supported repeating iCloud and
+  DAV events, as read-only occurrences in the dates shown. Before, Combined
+  left repeating iCloud events out. Change or delete a repeating event in its
+  own calendar.
+
 ## Windows 2.1.2 (2026-12-25)
 
 It has no new features and changes nothing in your meetings, calendar,

@@ -17,6 +17,48 @@ class AgendaItem:
     start: date | datetime
     end: date | datetime
     raw: dict = field(repr=False, compare=False)
+    account_id: str = ""
+    account_name: str = ""
+    calendar_id: str = ""
+    calendar_name: str = ""
+
+    @property
+    def calendar_key(self):
+        """Stable provider/account/collection identity for the agenda's calendar filter."""
+        calendar_id = (self.calendar_id or self.raw.get("calendar_url")
+                       or self.raw.get("calendar_id") or self.source.casefold())
+        return self.source, self.account_id, calendar_id
+
+    @property
+    def selection_key(self):
+        if self.account_id or self.calendar_id or self.source == "DAV":
+            return self.source, self.account_id, self.calendar_key[2], self.event_id
+        return self.source, self.event_id
+
+    @property
+    def source_label(self):
+        if self.source == "DAV":
+            account = self.account_name or self.account_id or "DAV account"
+            calendar = self.calendar_name or "calendar"
+            return f"DAV — {account} — {calendar}"
+        return self.source
+
+    @property
+    def calendar_label(self):
+        if self.source == "Local":
+            return "Local calendar"
+        provider = self.source
+        account = self.account_name
+        calendar = self.calendar_name or self.raw.get("calendar_name")
+        if provider == "iCloud":
+            return f"iCloud — {calendar or 'calendar'}"
+        if provider == "Google":
+            return f"Google — {calendar or 'calendar'}"
+        if provider == "Outlook":
+            return f"Outlook — {calendar or 'primary calendar'}"
+        if provider == "DAV":
+            return f"{account or 'DAV account'} — {calendar or 'calendar'}"
+        return provider
 
 
 def _identity(event):
@@ -42,7 +84,8 @@ def local_item(event):
             raise ValueError
     except (KeyError, TypeError, ValueError, OverflowError):
         raise CalendarSourceError("A local calendar event has invalid dates or times.") from None
-    return AgendaItem("Local", event_id, title, start, end, event)
+    return AgendaItem("Local", event_id, title, start, end, event,
+                      calendar_name="Local calendar")
 
 
 def _google_time(value):
@@ -121,12 +164,23 @@ def sort_items(items):
     return sorted(items, key=key)
 
 
-def filter_items(items, source):
-    if source not in ("All", "Combined", "Local", "iCloud", "Google", "Outlook"):
+def filter_items(items, source, calendar=None):
+    if source not in ("All", "Combined", "Local", "iCloud", "Google", "Outlook", "DAV"):
         raise ValueError("Choose a supported calendar source.")
-    return sort_items(item for item in items if source == "All"
-                      or (source == "Combined" and item.source in ("Local", "iCloud"))
-                      or item.source == source)
+    if (calendar is not None
+            and (not isinstance(calendar, tuple) or len(calendar) != 3
+                 or any(not isinstance(part, str) for part in calendar))):
+        raise ValueError("Choose a supported account calendar.")
+    return sort_items(
+        item for item in items
+        if (source == "All"
+            or (source == "Combined" and item.source in ("Local", "iCloud"))
+            or item.source == source)
+        and (calendar is None or item.calendar_key == calendar
+             or (calendar[2] == "" and item.calendar_key[:2] == calendar[:2])
+             or (source == "Combined" and item.source == "Local"
+                 and calendar[0] == "iCloud"))
+    )
 
 
 def adjacent_item(items, selected, displayed_date, direction):
@@ -136,7 +190,7 @@ def adjacent_item(items, selected, displayed_date, direction):
         raise ValueError("Direction must be -1 or 1.")
     if selected is not None:
         for index, item in enumerate(ordered):
-            if (item.source, item.event_id) == (selected.source, selected.event_id):
+            if item.selection_key == selected.selection_key:
                 target = index + direction
                 return ordered[target] if 0 <= target < len(ordered) else None
         return None

@@ -15,16 +15,32 @@ COLUMNS = {
     "title": "Title",
     "recurrence": "Recurrence",
 }
+CREATION_DESTINATIONS = ("Local", "iCloud", "Google", "Outlook", "DAV")
 
 
 def defaults():
     return {"order": list(COLUMNS), "visible": list(COLUMNS),
-            "sort": "start", "descending": False}
+            "sort": "start", "descending": False, "default_destination": "Local"}
 
 
 def validate(value):
-    if not isinstance(value, dict) or set(value) != {"order", "visible", "sort", "descending"}:
+    required = {"order", "visible", "sort", "descending"}
+    if (not isinstance(value, dict)
+            or set(value) not in (required, required | {"default_destination"})):
         raise ValueError("Invalid calendar view settings.")
+    destination = value.get("default_destination", "Local")
+    if isinstance(destination, dict):
+        if (set(destination) != {"provider", "account_id", "calendar_id"}
+                or destination["provider"] not in ("iCloud", "Google", "Outlook", "DAV")
+                or any(not isinstance(destination[key], str) or not destination[key]
+                       or len(destination[key]) > 4096
+                       for key in ("account_id", "calendar_id"))
+                or (destination["provider"] == "Outlook"
+                    and destination["calendar_id"] != "primary")):
+            raise ValueError("Invalid default event destination.")
+        destination = destination.copy()
+    elif destination not in CREATION_DESTINATIONS:
+        raise ValueError("Invalid default event destination.")
     order, visible = value["order"], value["visible"]
     if (not isinstance(order, list) or not all(isinstance(key, str) for key in order)
             or len(order) != len(COLUMNS) or set(order) != set(COLUMNS)
@@ -35,7 +51,7 @@ def validate(value):
             or value["sort"] not in visible or type(value["descending"]) is not bool):
         raise ValueError("Invalid calendar view settings.")
     return {"order": order.copy(), "visible": visible.copy(), "sort": value["sort"],
-            "descending": value["descending"]}
+            "descending": value["descending"], "default_destination": destination}
 
 
 def read_preferences(data_dir):

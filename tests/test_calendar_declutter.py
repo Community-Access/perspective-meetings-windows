@@ -531,7 +531,8 @@ def test_remote_details_show_notes_attendees_and_zone_without_secrets(
         assert "organiser's time zone: Tokyo Standard Time" in zone_line
         assert ("Meeting link: Microsoft Teams meeting. Press Enter to join or copy the link."
                 in lines)
-    assert lines[-1] == f"Calendar: {source}"
+    expected_calendar = {"Google": "Google — calendar", "Outlook": "Outlook — primary calendar"}
+    assert lines[-1] == f"Calendar: {expected_calendar[source]}"
     request_cleanup.Destroy()
 
 
@@ -575,7 +576,7 @@ def test_icloud_details_load_in_background_without_moving_focus(app, shown_panel
     assert "Location: Clinic" in lines
     assert "Attendees (2): Ada, grace@example.org" in lines
     assert "Reminder: 15 minutes before" in lines
-    assert lines[-1] == "Calendar: iCloud, Home"
+    assert lines[-1] == "Calendar: iCloud — Home"
     assert not any("Xy7secret" in line for line in lines)
     assert wx.Window.FindFocus() is panel.details  # focus never moves
     assert panel.details.GetFirstSelected() == 2   # nor does the line
@@ -806,9 +807,13 @@ def test_actions_menu_keeps_event_items_top_level_and_unique_access_keys(
     try:
         top = [item.GetItemLabelText().split("\t")[0] for item in menu.GetMenuItems()
                if not item.IsSeparator()]
-        assert top[:6] == ["Open details", "Edit event...", "Delete event...", "Join meeting",
-                           "New event...", "New iCloud event..."]
-        assert top[6:] == ["Go", "View", "Accounts and data"]
+        assert top[:7] == ["Open details", "Edit event...", "Delete event...", "Join meeting",
+                           "New event...", "New local event...", "New iCloud event..."]
+        assert "New Outlook event from meeting..." in top
+        assert "New DAV event..." in top
+        if panel._google_enabled:
+            assert "New Google event..." in top
+        assert top[-3:] == ["Go", "View", "Accounts and data"]
         submenus = {item.GetItemLabelText(): item.GetSubMenu() for item in menu.GetMenuItems()
                     if item.GetSubMenu() is not None}
         go = [item.GetItemLabelText() for item in submenus["Go"].GetMenuItems()]

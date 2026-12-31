@@ -24,8 +24,10 @@ def test_packaged_docs_preserve_guide_and_packaging_links(tmp_path):
     docs = windows if (windows / "USER-GUIDE.md").is_file() else windows.parent / "docs" / "windows"
     for name in ("USER-GUIDE.md", "WHATS-NEW.md", "RELEASE-NOTES.md", "CHANGELOG.md",
                  "KEYBOARD-REFERENCE.md",
-                 "packaging/README.md"):
-        assert (tmp_path / name).read_bytes() == (docs / name).read_bytes()
+                 "packaging/README.md", "MCP.md", "DAV-IMPLEMENTATION.md"):
+        source = windows if name in ("MCP.md", "DAV-IMPLEMENTATION.md") else docs
+        assert (tmp_path / name).read_bytes() == (source / name).read_bytes()
+
 
     for document in tmp_path.rglob("*.md"):
         for link in re.findall(r"(?<!!)\[[^\]]+\]\(([^)]+)\)", document.read_text(encoding="utf-8")):
@@ -38,7 +40,10 @@ def test_signed_build_signs_payload_before_archiving_and_installer(tmp_path, mon
     windows = Path(__file__).resolve().parents[1]
     script = run_path(str(windows / "packaging" / "build.py"))
     main = script["main"]
-    monkeypatch.setitem(main.__globals__, "require_licenses", lambda *_args: None)
+    version = run_path(str(windows / "perspective_meetings" / "__init__.py"))["__version__"]
+    license_analyses = []
+    monkeypatch.setitem(main.__globals__, "require_licenses",
+                        lambda _destination, analysis: license_analyses.append(analysis))
     monkeypatch.setitem(main.__globals__, "copy_documentation", lambda *_args: None)
     monkeypatch.setitem(main.__globals__, "check_release_contents", lambda *_args: None)
     monkeypatch.setattr(script["importlib"].util, "find_spec", lambda _name: SimpleNamespace())
@@ -52,10 +57,16 @@ def test_signed_build_signs_payload_before_archiving_and_installer(tmp_path, mon
     calls = []
     binaries = ("Perspective Meetings.exe", "_internal/python314.dll", "_internal/VCRUNTIME140.dll",
                 "_internal/wx/wxbase332u_vc140_x64.dll", "_internal/helper.EXE")
+    # The MCP server is built on its own and copied in before signing.
+    signed = (*binaries, "Perspective Meetings MCP.exe")
 
     def run(command, **kwargs):
         calls.append(command)
-        if "-m" in command:
+        if "-m" in command and "--onefile" in command:
+            target = output / "mcp-dist"
+            target.mkdir(parents=True)
+            (target / "Perspective Meetings MCP.exe").write_bytes(b"mcp")
+        elif "-m" in command:
             application = output / "dist" / "Perspective Meetings"
             application.mkdir(parents=True)
             (application / "_internal" / "wx").mkdir(parents=True)
@@ -65,27 +76,30 @@ def test_signed_build_signs_payload_before_archiving_and_installer(tmp_path, mon
         elif "sign" in command:
             # Every .exe and .dll is signed, vendors' included, before packaging.
             application = output / "dist" / "Perspective Meetings"
-            assert sorted(command[3:]) == sorted(str(application / b) for b in binaries)
+            assert sorted(command[3:]) == sorted(str(application / b) for b in signed)
             for path in command[3:]:
                 Path(path).write_bytes(b"signed")
         elif "verify" in command and "setup.exe" not in command[-1]:
             application = output / "dist" / "Perspective Meetings"
-            assert sorted(command[3:]) == sorted(str(application / b) for b in binaries)
+            assert sorted(command[3:]) == sorted(str(application / b) for b in signed)
         elif command[0] == str(iscc):
             assert "/DSign" in command
             assert any(argument.startswith("/Squilltrusted=") for argument in command)
             assert (output / "dist" / "Perspective Meetings" / "Perspective Meetings.exe").read_bytes() == b"signed"
-            (output / "Perspective-Meetings-2.1.2-setup.exe").touch()
+            assert (output / "dist" / "Perspective Meetings" / "Perspective Meetings MCP.exe").read_bytes() == b"signed"
+            (output / f"Perspective-Meetings-{version}-setup.exe").touch()
         assert kwargs["check"]
 
     monkeypatch.setattr(script["subprocess"], "run", run)
     main()
 
-    with ZipFile(output / "Perspective-Meetings-2.1.2-portable.zip") as archive:
-        for binary in binaries:
+    with ZipFile(output / f"Perspective-Meetings-{version}-portable.zip") as archive:
+        for binary in signed:
             assert archive.read(f"Perspective Meetings/{binary}") == b"signed", binary
         # A .pyd is neither an .exe nor a .dll and is left as its maker built it.
         assert archive.read("Perspective Meetings/_internal/wx/_core.pyd") == b"unsigned"
+    assert license_analyses == [output / "work" / "Perspective Meetings" / "Analysis-00.toc",
+                                output / "mcp-work" / "Perspective Meetings MCP" / "Analysis-00.toc"]
     assert any("verify" in command and "setup.exe" in command[-1] for command in calls)
     assert not any("sign-tree" in command for command in calls)
     installer_script = (windows / "packaging" / "installer.iss").read_text(encoding="utf-8")
@@ -163,3 +177,22 @@ def test_build_hooks_keep_only_the_nvda_client_and_ship_lgpl_python_as_source():
     build = (windows / "packaging" / "build.py").read_text(encoding="utf-8")
     assert '"--collect-all", "accessible_output2"' not in build
     assert '"--additional-hooks-dir", str(PACKAGING / "hooks")' in build
+
+
+def test_installer_reports_progress_for_quiet_installs():
+    """QuillVille runs the setup quietly and reads its stage and percentage.
+
+    The fragment is a copy of QUILL's installer/progress-report.isi; a quiet
+    first install passes /DESKTOPICON=yes for the desktop shortcut.
+    """
+    packaging = Path(__file__).resolve().parents[1] / "packaging"
+    installer = (packaging / "installer.iss").read_text(encoding="utf-8")
+    fragment = (packaging / "progress-report.isi").read_text(encoding="utf-8")
+    assert '#include "progress-report.isi"' in installer
+    assert "Check: WantsDesktopIcon" in installer
+    assert "{param:DESKTOPICON|no}" in installer
+    for marker in ("{param:PROGRESSFILE|}", "stage=", "percent=", "cancel=",
+                   "<event('PrepareToInstall')>", "<event('CurInstallProgressChanged')>",
+                   "MoveFileExW@kernel32.dll"):
+        assert marker in fragment, marker
+

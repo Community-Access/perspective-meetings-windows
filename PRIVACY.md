@@ -107,12 +107,16 @@ stops future sync and leaves the server copy intact. A request already sent
 may still complete. No local meetings are uploaded just by signing in.
 Copying or importing meetings into the cloud requires confirmation.
 
-The my-techopolis subfolder of the app data folder holds a separate,
-unencrypted SQLite cache for each account, including pending edits. This
-includes portable installations. Anyone with access to these files can read
-the links. After signing out and closing the app, removing this subfolder
-removes all accounts' local cloud caches and unsent edits. Sync first to avoid
-losing changes. Removing caches does not erase online data.
+While you are signed in, the my-techopolis subfolder of the app data folder
+holds a separate, unencrypted SQLite copy of that account's library. This
+includes portable installations. Anyone with access to these files can read the
+links. The app deletes the copy when you sign out or close it. The copy stays
+in two cases: when changes are still waiting to be sent, until you sign in
+again and they are sent, and when the app or computer stops unexpectedly, until
+your next sign-out. Deleting is an ordinary file deletion, so recovery tools and
+backups made meanwhile may still hold it. A random device identifier also stays
+in the folder. You can delete the folder yourself after closing the app; that
+also discards unsent changes, and does not erase online data.
 
 ## Meeting folder sync
 

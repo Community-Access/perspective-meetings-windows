@@ -419,8 +419,10 @@ in opens a separate library in the same window.
    If a folder no longer exists online, move pending meetings out of it or
    keep a separate copy before choosing the online version.
 6. **File > Sign out of My Techopolis** returns to the local library. The
-   app also signs out on exit. A readable copy and pending changes remain
-   on this PC for the next sign-in with the same account. Sign out to use
+   app also signs out on exit. Signing out removes the readable copy of your
+   cloud library from this PC. If changes are still waiting to be sent, the
+   copy and those changes stay until you sign in again with the same account
+   and they are sent. Sign out to use
    local backup, restore and folder sync settings. Existing local folder
    sync continues independently while you use My Techopolis.
 

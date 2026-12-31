@@ -139,8 +139,8 @@ the top level. Deleting a folder promotes its contents to its parent.
 File > Sign in to My Techopolis opens your separate cloud library for this
 session. Edits sync automatically. Ctrl+R checks now and Ctrl+Shift+R reviews
 competing changes. Copy Local Meetings to Cloud previews additions before
-uploading full links. Sign out to return to your local library. A readable
-cloud copy and pending edits stay on this device.
+uploading full links. Sign out to return to your local library. That removes
+the readable cloud copy from this device, unless edits are waiting to be sent.
 
 File also imports and exports Perspective Meetings version 1 JSON files.
 Import keeps meetings already saved, including those in Trash. Exported files
@@ -2135,15 +2135,21 @@ class MainFrame(wx.Frame):
         if not self.cloud:
             return
         if not expired and self.library.pending and wx.MessageBox(
-            "Pending changes will stay on this PC until you sign in again. "
+            "Pending changes, and a readable copy of your cloud library, will stay "
+            "on this PC until you sign in again and they are sent. "
             "An upload already sent may finish. Sign out?",
             "My Techopolis", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING, self,
         ) != wx.YES:
             return
-        self.cloud.close()
+        removed = self.cloud.close()
         self._switch_library(None)
         from . import speech
         speech.announce("Signed out. Local library open.", self.folder_sync.label, delay_ms=200)
+        if not removed:
+            wx.MessageBox(
+                "You are signed out, but the readable copy of your cloud library could not be "
+                "removed from this PC. Delete the my-techopolis folder in the app data folder.",
+                "My Techopolis", wx.OK | wx.ICON_WARNING, self)
 
     def copy_local(self):
         self.cloud.copy_local()

@@ -67,6 +67,31 @@ def test_cloud_commands_and_explicit_copy_are_separate_from_local_sync(frame, mo
     assert not commands["Restore Backup"].reason()
 
 
+def test_sign_out_removes_the_readable_copy_unless_changes_are_waiting(frame, monkeypatch):
+    connect(frame, monkeypatch)
+    path = frame.library.cache_path
+    frame.library.add_meeting("Sent", "https://example.org/private")
+    frame.cloud.sync_now()
+    assert not frame.library.pending and path.exists()
+    frame.sign_out()
+    assert not list(path.parent.glob("*.sqlite3*"))
+    connect(frame, monkeypatch)
+    frame.library.add_meeting("Draft", "https://example.org/draft")
+    monkeypatch.setattr(wx, "MessageBox", lambda *args: wx.YES)
+    frame.sign_out()
+    assert path.exists()
+
+
+def test_sign_out_says_when_the_copy_could_not_be_removed(frame, monkeypatch):
+    connect(frame, monkeypatch)
+    monkeypatch.setattr(frame.library, "close_and_forget", lambda: False)
+    library, shown = frame.library, []
+    monkeypatch.setattr(wx, "MessageBox", lambda message, *args: shown.append(message))
+    frame.sign_out()
+    library.close()
+    assert "could not be removed" in shown[0]
+
+
 def test_sign_out_ignores_late_result_and_keeps_pending_op(frame, monkeypatch):
     connect(frame, monkeypatch)
     frame.library.add_meeting("Draft", "https://example.org/draft")

@@ -37,8 +37,9 @@ class SignInDialog(wx.Dialog):
             "Use your verified My Techopolis email and password. Create an account or "
             "reset your password at perspectivemeetings.com.\n\n"
             "This opens a separate cloud library. Changes there sync automatically, "
-            "including full meeting links and passcodes. A readable copy stays on this "
-            "device after sign-out. Your local library stays separate."
+            "including full meeting links and passcodes. A readable copy is kept on this "
+            "device while you are signed in, and removed at sign-out once your changes "
+            "are sent. Your local library stays separate."
         ))
         note.Wrap(self.FromDIP(450))
         root.Add(note, 0, wx.ALL, 12)
@@ -67,7 +68,8 @@ class SignInDialog(wx.Dialog):
             self.submit: "Open your separate cloud library. This does not copy local meetings.",
             cancel: "Return to your local library without opening a cloud library.",
         }, "Use your My Techopolis email and password to sync with Perspective Meetings on "
-           "the web. Cloud links stay in a readable cache on this PC after sign-out.",
+           "the web. A readable copy of cloud links is on this PC while you are signed in. "
+           "It is removed at sign-out unless changes are still waiting to be sent.",
            title="My Techopolis Sign-in Help")
         self.email.SetFocus()
 
@@ -196,7 +198,7 @@ class CloudSync:
         self._closed = True
         self.session.close()
         self._cancel_timer()
-        self.library.close()
+        return self.library.close_and_forget()
 
     def _status(self, message, *, announce=False):
         self.status = f"My Techopolis ({self.session.email}). {message}"

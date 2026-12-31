@@ -41,7 +41,8 @@ and Trash as [Perspective Meetings on the web](https://perspectivemeetings.com).
 Use a verified email and password. Changes sync automatically during this session.
 The local library and Windows folder sync remain separate. **Copy Local Meetings
 to Cloud** previews additions before you upload private links. **Sign out of
-My Techopolis** returns to local meetings. A readable copy stays on this PC.
+My Techopolis** returns to local meetings and removes the readable copy from
+this PC, unless changes are still waiting to be sent.
 
 See [cloud sync and conflict review](USER-GUIDE.md#use-my-techopolis) and the
 [privacy notes](PRIVACY.md#optional-my-techopolis-cloud-library-in-development).

@@ -118,7 +118,8 @@ class CloudLibrary(Library):
         directory.mkdir(parents=True, exist_ok=True)
         self.device = _device_id(directory)
         owner = hashlib.sha256((SERVICE + "\0" + uid).encode()).hexdigest()
-        super().__init__(directory / (owner + ".sqlite3"))
+        self.cache_path = directory / (owner + ".sqlite3")
+        super().__init__(self.cache_path)
         try:
             with super()._write(sync=False):
                 self._db.execute("CREATE TABLE IF NOT EXISTS cloud_base "
@@ -134,6 +135,23 @@ class CloudLibrary(Library):
         except Exception:
             self.close()
             raise
+
+    def close_and_forget(self):
+        """Close, and delete this PC's readable copy unless it holds edits not yet sent.
+
+        Every sign-in downloads the whole library, so nothing is lost. Returns
+        False when a copy that should have gone is still there.
+        """
+        keep = self.pending
+        self.close()
+        if keep:
+            return True
+        try:
+            for suffix in ("", "-journal", "-wal", "-shm"):
+                self.cache_path.with_name(self.cache_path.name + suffix).unlink(missing_ok=True)
+        except OSError:
+            return False
+        return True
 
     def _base(self):
         return json.loads(self._db.execute("SELECT snapshot FROM cloud_base").fetchone()[0])

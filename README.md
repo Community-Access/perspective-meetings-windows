@@ -6,8 +6,8 @@ join, move meetings to Trash and restore them. The local calendar supports day,
 week, month and agenda views, event editing and in-app reminders while the app
 is running. The native menu bar and command palette share the same actions.
 
-An optional local MCP server allows trusted clients to read and change meeting
-and local calendar data. See [MCP setup and security](MCP.md).
+An optional local MCP server lets trusted clients read meeting and local
+calendar data and, if you allow it, change it. See [MCP setup and security](MCP.md).
 Perspective Meetings also supports multiple Fastmail and custom DAV accounts;
 see [DAV setup and limitations](DAV-IMPLEMENTATION.md). Live provider
 compatibility has not yet been verified.

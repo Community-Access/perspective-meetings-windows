@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Client:
-    def __init__(self, base, executable=None):
+    def __init__(self, base, executable=None, options=("--allow-changes", "--show-links")):
         env = os.environ.copy()
         env["LOCALAPPDATA"] = str(base)
         env["PYTHONPATH"] = str(ROOT)
@@ -27,7 +27,7 @@ class Client:
         command = ([executable] if executable else
                    [sys.executable, "-m", "perspective_meetings.mcp_server"])
         self.proc = subprocess.Popen(
-            command,
+            [*command, *options],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             cwd=ROOT, env=env,
         )
@@ -118,7 +118,7 @@ def test_internal_error_is_reported_without_private_details(monkeypatch, capsys,
         raise RuntimeError("private exception details")
 
     monkeypatch.setattr(mcp_server, "execute", fail)
-    assert mcp_server.main() == 0
+    assert mcp_server.main([]) == 0
     replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
     assert [reply["id"] for reply in replies] == [1, 2, 3]
     assert replies[1]["error"] == {"code": -32603, "message": "Internal error"}
@@ -199,3 +199,62 @@ def test_frozen_portable_uses_adjacent_data(tmp_path):
         assert not (tmp_path / "user" / "Perspective Meetings").exists()
     finally:
         client.close()
+
+
+LINK = "https://example.test/join?pwd=private-passcode"
+
+
+def _seed(base):
+    client = Client(base)
+    client.call("create_meeting", name="Team", url=LINK)
+    client.call("create_event", title="Standup", date="2027-02-01", start="09:00", end="09:30",
+                overnight=False, meeting_link=LINK)
+    client.close()
+
+
+def test_by_default_nothing_can_be_changed_and_links_are_hidden(tmp_path):
+    _seed(tmp_path)
+    client = Client(tmp_path, options=())
+    try:
+        tools = {tool["name"] for tool in client.request("tools/list")["result"]["tools"]}
+        assert tools == {"list_folders", "list_meetings", "list_events"}
+        meetings = client.call("list_meetings")
+        events = client.call("list_events", start_date="2027-02-01", end_date="2027-02-01")
+        assert meetings[0]["name"] == "Team" and events[0]["title"] == "Standup"
+        assert "example.test" not in json.dumps([meetings, events])
+        assert meetings[0]["url"].startswith("hidden:")
+        refused = client.call("delete_meeting", expected=meetings[0])
+        assert refused["isError"] and "--allow-changes" in refused["content"][0]["text"]
+        assert len(client.call("list_meetings")) == 1
+    finally:
+        client.close()
+
+
+def test_a_hidden_link_survives_an_edit_and_cannot_be_invented(tmp_path):
+    _seed(tmp_path)
+    client = Client(tmp_path, options=("--allow-changes",))
+    try:
+        meeting = client.call("list_meetings")[0]
+        event = client.call("list_events", start_date="2027-02-01", end_date="2027-02-01")[0]
+        client.call("update_meeting", expected=meeting, name="Renamed", url=meeting["url"],
+                    folder_id=None)
+        client.call("update_event", expected=event, title="Moved", date="2027-02-01",
+                    start="10:00", end="10:30", overnight=False,
+                    meeting_link=event["meeting_link"])
+        assert client.call("create_meeting", name="Bad", url="hidden:" + "0" * 32)["isError"]
+        assert client.call("update_meeting", expected=meeting, name="Stale", url=meeting["url"],
+                           folder_id=None)["isError"]
+    finally:
+        client.close()
+    client = Client(tmp_path)
+    try:
+        assert [(m["name"], m["url"]) for m in client.call("list_meetings")] == [("Renamed", LINK)]
+        event = client.call("list_events", start_date="2027-02-01", end_date="2027-02-01")[0]
+        assert (event["title"], event["meeting_link"]) == ("Moved", LINK)
+    finally:
+        client.close()
+
+
+def test_an_unknown_option_stops_the_server(capsys):
+    assert mcp_server.main(["--allow-everything"]) == 2
+    assert "--allow-changes" in capsys.readouterr().err

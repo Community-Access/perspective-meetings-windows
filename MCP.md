@@ -1,13 +1,29 @@
 # Local MCP server
 
-The optional stdio MCP server lets a trusted AI client read and change the
-current Windows user's local meeting library and local calendar. It does not
-start with the app, listen on a network port, access credentials, or call
-cloud APIs. Starting it grants the client access: there is no separate
-confirmation for each operation. Only configure clients and models you trust.
-Tool results include private meeting links and event details; your client may
-send them to its model provider, retain them in logs, or expose them to other
-extensions. Protect the client configuration and backups accordingly.
+The optional stdio MCP server lets a trusted AI client read the current Windows
+user's local meeting library and local calendar and, if you allow it, change
+them. It does not start with the app, listen on a network port, access
+credentials, or call cloud APIs. Only configure clients and models you trust.
+Tool results include meeting names and event details; your client may send them
+to its model provider, retain them in logs, or expose them to other extensions.
+Protect the client configuration and backups accordingly.
+
+## Choose what the client may do
+
+By default the client can only read, and meeting links are hidden, because a
+link can contain a passcode. Two options in `args` give it more:
+
+- `--allow-changes`: create, update, delete and restore. The server does not
+  ask before each change. Without this option the changing tools are not
+  offered, and a call to one is refused.
+- `--show-links`: real links in `url` and `meeting_link`. Without it, each link
+  is a code such as `hidden:3f2a...`. Send the code back unchanged in an update
+  to keep the saved link, or send a new link to replace it. A code works only
+  until the server stops. Names and titles are never altered, so a passcode
+  typed into one is still visible.
+
+To allow both, use `"args": ["--allow-changes", "--show-links"]`. Any other
+option stops the server.
 
 ## Configure a client
 
@@ -29,7 +45,7 @@ Replace the path with the actual installed executable. For the portable
 edition use `Perspective Meetings MCP.exe` beside the app executable and
 portable marker. For a source checkout, use the absolute path to the Python
 interpreter where the project is installed and use
-`"args": ["-m", "perspective_meetings.mcp_server"]`. In an editable checkout
+`"args": ["-m", "perspective_meetings.mcp_server"]`, followed by any options. In an editable checkout
 the module must be installed with `python -m pip install -e .`, or the client
 must start with the Windows source directory on its Python module path.
 Keep stdout reserved for MCP; diagnostics go to stderr.

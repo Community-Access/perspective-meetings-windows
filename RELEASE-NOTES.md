@@ -31,11 +31,11 @@ new is turned on until you set it up.
 - **A default place for new events.** Event actions can set where new events
   go: local, iCloud or a DAV calendar.
 - **An optional helper for AI assistants.** Perspective Meetings MCP, installed
-  beside the app, lets an AI assistant you trust read and change your meeting
-  library and local calendar. It never starts by itself and does not use the
-  network. A connected assistant can change or delete data without asking
-  each time, and what it reads, including meeting links, may reach that
-  assistant's provider. Read "Local MCP server" in the user guide first.
+  beside the app, lets an AI assistant you trust read your meeting library and
+  local calendar. It never starts by itself and does not use the network. It
+  cannot change anything, and hides meeting links, unless you allow each in the
+  assistant's configuration. What it reads may reach that assistant's
+  provider. Read "Local MCP server" in the user guide first.
 - **Quiet installs from QuillVille.** QuillVille installs and updates the app
   quietly and reports its progress. Running the installer yourself shows the
   same wizard as before.

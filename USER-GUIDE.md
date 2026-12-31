@@ -572,20 +572,26 @@ waits for the current network request; if saving has already begun, it may finis
 
 ## Local MCP server
 
-The optional MCP server lets a trusted client read and change the local
-meeting library and calendar using standard input and output. It does not
-start automatically or listen on a network port. **Starting it grants the
-client access without a separate confirmation for each action.** Meeting
-links and calendar details may be sent to the client's model provider or
-stored in its logs. Only connect clients you trust.
+The optional MCP server lets a trusted client, such as an AI assistant, read
+the local meeting library and calendar using standard input and output. It does
+not start automatically or listen on a network port. Meeting names and calendar
+details may be sent to the client's model provider or stored in its logs. Only
+connect clients you trust.
+
+**You choose what the client may do.** By default it can only read, and meeting
+links are hidden because they can contain passcodes. In the client's
+configuration, add `--allow-changes` to its arguments to let it create, change
+and delete, and `--show-links` to let it see links. With `--allow-changes`, the
+server does not ask you before each change.
 
 In the client's MCP configuration, choose `Perspective Meetings MCP.exe`
 from the installed or portable application folder as the command. The server
 uses the same local data location as the app it came with; the portable
 edition uses its own `data` folder.
 
-The available tools list meetings, folders and local events; create, update,
-delete and restore meetings; and create, update and delete local events.
+The available tools list meetings, folders and local events and, with
+`--allow-changes`, create, update, delete and restore meetings and create,
+update and delete local events.
 Meeting deletion moves the item to Trash; event deletion is permanent.
 Changes require a current record from the appropriate list tool, so stale
 updates are rejected. Meeting writes are disabled while meeting-folder sync

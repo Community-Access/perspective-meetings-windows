@@ -61,11 +61,20 @@ Version 2.2.0 includes Perspective Meetings MCP, an optional program that lets
 an AI client you configure read and change your local meeting library and
 local calendar. It never starts by itself, does not listen on a network port
 and does not connect to the internet. When a client starts it, that client can
-read meeting names, links (which may contain passcodes), folders and local
-event details, and can create, change and delete them without asking you each
-time. The client may send what it reads to its AI provider or keep it in its
-logs, under that client's and provider's privacy terms. It cannot reach your
-contacts, saved passwords or online calendars. Connect only clients you trust.
+read meeting names, folders and local event details, and nothing more:
+
+- **Links are hidden.** Meeting links can contain passcodes, so the client gets
+  a meaningless code in their place, unless you add `--show-links` to its
+  configuration.
+- **Nothing can be changed**, unless you add `--allow-changes`. The client can
+  then create, change and delete meetings and local events. This server does
+  not ask you each time; your client may.
+
+The client may send what it reads to its AI provider or keep it in its logs,
+under that client's and provider's privacy terms. If you typed a link or
+passcode into a meeting name or an event title, it is not hidden. The server
+cannot reach your contacts, saved passwords or online calendars. Connect only
+clients you trust.
 
 ## Google and Outlook status
 
